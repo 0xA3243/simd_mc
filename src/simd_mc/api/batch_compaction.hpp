@@ -20,7 +20,7 @@ inline void compact_state(typename V::mask_type live, V& spot, V& low,
 #if defined(__AVX2__)
     if constexpr (V::size() == 8) {
         const unsigned bits = _mm256_movemask_ps(__builtin_bit_cast(__m256, live));
-        const auto indices = _mm256_load_si256(reinterpret_cast<const __m256i*>(compaction::detail::permutation(bits).lane.data()));
+        const auto indices = compaction::detail::permutation(bits);
         spot = __builtin_bit_cast(V, _mm256_permutevar8x32_ps(__builtin_bit_cast(__m256, spot), indices));
         low = __builtin_bit_cast(V, _mm256_permutevar8x32_ps(__builtin_bit_cast(__m256, low), indices));
         high = __builtin_bit_cast(V, _mm256_permutevar8x32_ps(__builtin_bit_cast(__m256, high), indices));

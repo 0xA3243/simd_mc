@@ -77,21 +77,19 @@ void compact_lanes_sse2(LaneRegister<V, TrackMetadata, TrackWeight>& lanes) {
 #endif
 
 #ifdef __AVX2__
-struct alignas(32) Permutation { std::array<int32_t, 8> lane{}; };
-
-consteval auto make_permutations() {
-    std::array<Permutation, 256> table{};
-    for (unsigned bits = 0; bits < 256; ++bits) {
-        unsigned out = 0;
-        for (unsigned in = 0; in < 8; ++in)
-            if (bits & (1u << in)) table[bits].lane[out++] = static_cast<int32_t>(in);
-    }
-    return table;
-}
-
-constexpr const Permutation& permutation(unsigned bits) {
-    static constexpr auto table = make_permutations();
-    return table[bits];
+// A lane index fits in one byte. Expand the selected eight bytes in a
+// single vpmovzxbd load, keeping the 256-mask table at 2 KiB.
+inline __m256i permutation(unsigned bits) {
+    alignas(64) static constexpr auto table = [] {
+        std::array<std::array<uint8_t, 8>, 256> rows{};
+        for (unsigned mask = 0; mask < rows.size(); ++mask) {
+            unsigned out = 0;
+            for (uint8_t in = 0; in < 8; ++in)
+                if (mask & (1u << in)) rows[mask][out++] = in;
+        }
+        return rows;
+    }();
+    return _mm256_cvtepu8_epi32(_mm_loadu_si64(table[bits].data()));
 }
 
 template <typename V, bool TrackMetadata, bool TrackWeight>
@@ -100,8 +98,7 @@ void compact_lanes_avx2(LaneRegister<V, TrackMetadata, TrackWeight>& lanes,
     const unsigned bits = static_cast<unsigned>(_mm256_movemask_ps(
         __builtin_bit_cast(__m256, !lanes.needs_refill)));
     const unsigned count = std::popcount(bits);
-    const auto indexes = _mm256_load_si256(reinterpret_cast<const __m256i*>(
-        permutation(bits).lane.data()));
+    const auto indexes = permutation(bits);
     lanes.spot = __builtin_bit_cast(V, _mm256_permutevar8x32_ps(
         __builtin_bit_cast(__m256, lanes.spot), indexes));
     if constexpr (TrackWeight)

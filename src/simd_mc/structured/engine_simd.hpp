@@ -397,7 +397,7 @@ struct SurvivorPack {
         count = std::popcount(bits);
 #if defined(__AVX2__)
         if constexpr (W == 8)
-            indexes = _mm256_load_si256(reinterpret_cast<const __m256i*>(compaction::detail::permutation(bits).lane.data()));
+            indexes = compaction::detail::permutation(bits);
 #endif
     }
     template<class V>
