@@ -42,6 +42,27 @@ SimulationResult continuous_mc(const an::BarrierOption& o, int n_paths, int step
                  config);
 }
 
+/// The put mirror of continuous_mc().
+SimulationResult continuous_mc_put(const an::BarrierOption& o, int n_paths, int steps) {
+    SimConfig config{
+        .initial_spot   = static_cast<float>(o.spot),
+        .n_paths        = n_paths,
+        .n_steps        = steps,
+        .T              = static_cast<float>(o.maturity),
+        .risk_free_rate = static_cast<float>(o.rate),
+    };
+    models::GBM gbm{
+        .risk_free_rate = static_cast<float>(o.rate),
+        .dividend_yield = static_cast<float>(o.dividend),
+        .volatility     = static_cast<float>(o.volatility),
+    };
+    return price(gbm,
+                 barriers::DownAndOutBridge{.level = static_cast<float>(o.barrier),
+                                            .vol = static_cast<float>(o.volatility)},
+                 payoffs::Put{.strike = static_cast<float>(o.strike)},
+                 config);
+}
+
 /// The up-and-out mirror of continuous_mc().
 SimulationResult continuous_mc_up(const an::BarrierOption& o, int n_paths, int steps) {
     SimConfig config{
@@ -94,6 +115,16 @@ void check_against_engine(const char* name, const an::BarrierOption& o) {
     check(name, std::fabs(sigma) < 4.0, detail);
 }
 
+void check_put_against_engine(const char* name, const an::BarrierOption& o) {
+    const auto mc = continuous_mc_put(o, 200'000, 252);
+    const double analytic = an::down_and_out_put(o);
+    const double sigma = (analytic - mc.price) / mc.std_error;
+    char detail[96];
+    std::snprintf(detail, sizeof detail, "analytic=%.4f MC=%.4f (%+.2f se)",
+                  analytic, mc.price, sigma);
+    check(name, std::fabs(sigma) < 4.0, detail);
+}
+
 void check_up_against_engine(const char* name, const an::BarrierOption& o) {
     const auto mc = continuous_mc_up(o, 200'000, 252);
     const double analytic = an::up_and_out_call(o);
@@ -123,6 +154,25 @@ int main() {
     check_against_engine("near barrier, short maturity",
         {.spot = 100, .strike = 100, .barrier = 99, .rate = 0.05, .dividend = 0.0,
          .volatility = 0.4, .maturity = 0.25});
+
+    std::printf("Test: closed-form down-and-out put\n");
+    check_put_against_engine("put H=80, K=100, no dividend",
+        {.spot = 100, .strike = 100, .barrier = 80, .rate = 0.05, .dividend = 0.0,
+         .volatility = 0.2, .maturity = 1.0});
+    check_put_against_engine("put H=90, K=110, q=3%",
+        {.spot = 100, .strike = 110, .barrier = 90, .rate = 0.05, .dividend = 0.03,
+         .volatility = 0.25, .maturity = 1.0});
+    {
+        an::BarrierOption at_spot = {.spot = 100, .strike = 110, .barrier = 100};
+        check("put barrier at spot prices 0", an::down_and_out_put(at_spot) == 0.0);
+        an::BarrierOption strike_at_barrier = {.spot = 100, .strike = 90, .barrier = 90};
+        check("put strike at barrier prices 0",
+              an::down_and_out_put(strike_at_barrier) == 0.0);
+        an::BarrierOption near = {.spot = 100, .strike = 100, .barrier = 90};
+        an::BarrierOption far = {.spot = 100, .strike = 100, .barrier = 80};
+        check("put price rises as the barrier recedes",
+              an::down_and_out_put(far) > an::down_and_out_put(near));
+    }
 
     std::printf("Test: closed-form up-and-out call\n");
     check_up_against_engine("H=120, K=100, no dividend",
@@ -181,7 +231,7 @@ int main() {
             for (auto field : fields) {
                 an::BarrierOption o;
                 o.*field = bad;
-                for (auto fn : {an::down_and_out_call, an::up_and_out_call}) {
+                for (auto fn : {an::down_and_out_call, an::down_and_out_put, an::up_and_out_call}) {
                     bool rejected = false;
                     try { (void)fn(o); }
                     catch (const std::invalid_argument&) { rejected = true; }

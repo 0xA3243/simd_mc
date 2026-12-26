@@ -86,6 +86,40 @@ inline double down_and_out_call(const BarrierOption& o) {
     return price > 0.0 ? price : 0.0;
 }
 
+/// Down-and-out put with continuous monitoring and no rebate.
+///
+/// The put companion of down_and_out_call(): with z = log(S_T/H), survival
+/// needs z >= 0 and the payoff needs z <= log(K/H), so the reflection
+/// integrals run over that interval. A strike at or below the barrier can
+/// never pay: surviving paths end above H >= K.
+inline double down_and_out_put(const BarrierOption& o) {
+    detail::validate(o);
+    if (o.barrier >= o.spot) return 0.0;             // knocked out at inception
+    if (o.strike <= o.barrier) return 0.0;           // payoff unreachable alive
+
+    const double variance = o.volatility * o.volatility;
+    const double sd       = o.volatility * std::sqrt(o.maturity);
+    const double drift    = o.rate - o.dividend - 0.5 * variance;
+    const double a        = std::log(o.spot / o.barrier);      // distance in log space
+    const double upper    = std::log(o.strike / o.barrier);    // positive, since K > H
+    const double convex   = 0.5 * variance * o.maturity;
+
+    // one unrestricted Gaussian integral: K*P(0<=z<=upper) - H*E[e^z 1{0<=z<=upper}]
+    const auto integral = [&](double start, double weight) {
+        const double mean = start + o.maturity * drift;
+        return weight * (o.strike * (detail::norm_cdf((upper - mean) / sd)
+                                     - detail::norm_cdf(-mean / sd))
+                         - o.barrier * std::exp(mean + convex) *
+                               (detail::norm_cdf((upper - mean - variance * o.maturity) / sd)
+                                - detail::norm_cdf((-mean - variance * o.maturity) / sd)));
+    };
+
+    const double reflected = std::exp(-2.0 * drift * a / variance);
+    const double price = std::exp(-o.rate * o.maturity)
+                       * (integral(a, 1.0) - integral(-a, reflected));
+    return price > 0.0 ? price : 0.0;
+}
+
 /// Up-and-out call with continuous monitoring and no rebate.
 ///
 /// The mirror image of down_and_out_call(): with z = log(S_T/H), survival
