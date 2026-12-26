@@ -716,11 +716,12 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
         gv[g].resize(Q); gd[g].resize(Q);
         const std::size_t first = g * detail_simd::group_paths;
         std::size_t n = std::min(paths - first, detail_simd::group_paths);
-        // Rows are spot0, spot1, and pv/accrual/done for each quote. Two
-        // buffers allow the exact same survivor permutation for every row.
-        const std::size_t rows = 2 + 3*Q, capacity = detail_simd::group_paths + W;
-        std::vector<std::vector<float>> a(rows, std::vector<float>(capacity)), b = a;
-        std::fill_n(a[0].begin(), n, spot0); std::fill_n(a[1].begin(), n, spot1);
+        // One row per asset and three per quote (PV, accrued coupon, done).
+        static_assert(group_paths % W == 0);
+        const std::size_t rows = 2 + 3*Q;
+        std::vector<std::array<float, group_paths>> paths_by_row(rows);
+        std::fill_n(paths_by_row[0].begin(), n, spot0);
+        std::fill_n(paths_by_row[1].begin(), n, spot1);
         auto rng = detail_simd::block_rng(seed, g);
         std::vector<FloatV> state(rows);
         std::vector<detail_simd::CompletedMoments> vm(Q), dm(Q);
@@ -730,7 +731,8 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
             for (std::size_t base = 0; base < n; base += W) {
                 const std::size_t lanes = std::min(W, n-base);
                 const MaskV valid = detail_simd::live_lanes(lanes);
-                FloatV s0(&a[0][base], stdx::element_aligned), s1(&a[1][base], stdx::element_aligned);
+                FloatV s0(&paths_by_row[0][base], stdx::element_aligned);
+                FloatV s1(&paths_by_row[1][base], stdx::element_aligned);
                 const auto [n0, n1] = rng.next_normal_pair();
                 if (!detail_simd::evolve(s0, s1, n0, n1, valid,
                         l00, l10, l11, drift0[k], drift1[k], diff0[k], diff1[k]))
@@ -739,9 +741,9 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
                 MaskV all_done(true);
                 for (std::size_t q = 0; q < Q; ++q) {
                     const auto& d = data[q];
-                    FloatV pv(&a[2+3*q][base], stdx::element_aligned);
-                    FloatV accrued(&a[3+3*q][base], stdx::element_aligned);
-                    FloatV done_value(&a[4+3*q][base], stdx::element_aligned);
+                    FloatV pv(&paths_by_row[2+3*q][base], stdx::element_aligned);
+                    FloatV accrued(&paths_by_row[3+3*q][base], stdx::element_aligned);
+                    FloatV done_value(&paths_by_row[4+3*q][base], stdx::element_aligned);
                     const MaskV active = done_value == FloatV(0);
                     FloatV ratio0 = s0 * FloatV(d.ref0), ratio1 = s1 * FloatV(d.ref1);
                     if (detail_simd::invalid_positive(ratio0, valid) || detail_simd::invalid_positive(ratio1, valid))
@@ -773,12 +775,14 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
                         dm[q].add(value - ref, completed_mask, reciprocal);
                     }
                 }
+                // Every row in this block is loaded. Since out <= base, even
+                // a full-width store ends before the next unread block.
                 const detail_simd::SurvivorPack pack(survivors);
                 for (std::size_t row = 0; row < rows; ++row)
-                    pack.store(state[row], b[row].data() + out);
+                    pack.store(state[row], paths_by_row[row].data() + out);
                 out += pack.count;
             }
-            n = out; a.swap(b);
+            n = out;
         }
         for (std::size_t q = 0; q < Q; ++q) { vm[q].merge_into(gv[g][q], completed_counts); dm[q].merge_into(gd[g][q], completed_counts); }
     } catch (...) { errors[g] = std::current_exception(); }
