@@ -58,16 +58,7 @@ SimulationResult price_impl(
     float dt = config.dt();
     float discount = config.discount_factor();
 
-    std::vector<SimulationResult> partial(n_chunks);
-
-    #ifdef _OPENMP
-    #pragma omp parallel num_threads(n_threads)
-    #endif
-    {
-        #ifdef _OPENMP
-        #pragma omp for schedule(dynamic, 1)
-        #endif
-        for (int chunk = 0; chunk < n_chunks; ++chunk) {
+    const auto run_chunk = [&](int chunk) {
         int my_paths = paths_per_chunk + (chunk < remainder ? 1 : 0);
 
         refill::AntitheticPreferred refill_policy{
@@ -93,11 +84,24 @@ SimulationResult price_impl(
             false
         >(model, barrier, payoff, refill_policy, compact_strategy, random_engine);
 
-        partial[chunk] = engine.run(my_paths, config.n_steps, dt, discount);
-        }
+        return engine.run(my_paths, config.n_steps, dt, discount);
+    };
+
+    // Serial chunks can be merged as they finish, in the same seed order.
+    SimulationResult merged;
+    if (n_threads == 1 || n_chunks == 1) {
+        for (int chunk = 0; chunk < n_chunks; ++chunk)
+            merged = welford_merge(merged, run_chunk(chunk));
+        return merged;
     }
 
-    SimulationResult merged;
+    std::vector<SimulationResult> partial(n_chunks);
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(n_threads) schedule(dynamic, 1)
+#endif
+    for (int chunk = 0; chunk < n_chunks; ++chunk)
+        partial[chunk] = run_chunk(chunk);
+
     for (const auto& p : partial) merged = welford_merge(merged, p);
     return merged;
 }

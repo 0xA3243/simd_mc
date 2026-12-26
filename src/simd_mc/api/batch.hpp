@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #ifdef _OPENMP
@@ -403,9 +404,7 @@ inline BatchResult price_batch_impl(models::GBM model, std::span<const BatchQuot
                 == 0x7ff0000000000000ull)
             throw std::invalid_argument("portfolio weights must be finite");
     }
-    BatchResult empty;
-    empty.quotes.resize(quotes.size());
-    if (quotes.empty()) return empty;
+    if (quotes.empty()) return {};
     const LogBarriers log_barriers(quotes, config.initial_spot);
     model.set_timestep(config.dt());
 
@@ -430,16 +429,17 @@ inline BatchResult price_batch_impl(models::GBM model, std::span<const BatchQuot
             static_cast<uint32_t>(config.seed + static_cast<uint32_t>(chunk) * 1000003u));
     }
 
-    BatchResult merged;
-    merged.quotes.resize(quotes.size());
-    for (const auto& p : partial) {
+    // Reuse the first chunk's quote storage for the ordered reduction.
+    auto& merged = partial.front();
+    for (int chunk = 1; chunk < chunks; ++chunk) {
+        const auto& p = partial[chunk];
         for (std::size_t q = 0; q < quotes.size(); ++q)
             merged.quotes[q] = welford_merge(merged.quotes[q], p.quotes[q]);
         if (p.portfolio)
             merged.portfolio = merged.portfolio
                 ? welford_merge(*merged.portfolio, *p.portfolio) : *p.portfolio;
     }
-    return merged;
+    return std::move(merged);
 }
 
 } // namespace batch_detail

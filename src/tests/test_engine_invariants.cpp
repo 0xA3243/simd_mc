@@ -122,6 +122,22 @@ int main() {
         assert(live.paths_simulated == paths && !live.truncated);
         assert(live.price > 0 && std::isfinite(live.std_error));
     }
+    // Both worker counts use three chunks here. The serial reduction must
+    // keep the same seeds, partial last block and merge order.
+    {
+        SimConfig config{.n_paths = 8195, .n_steps = 23, .n_threads = 1, .seed = 73};
+        const auto run = [&] {
+            return price(models::GBM{.volatility = 0.2f}, barriers::DownAndOut{.level = 95.0f},
+                         payoffs::Call{.strike = 100.0f}, config);
+        };
+        const auto serial = run();
+        config.n_threads = 4;
+        const auto parallel = run();
+        assert(serial.paths_simulated == config.n_paths && parallel.paths_simulated == config.n_paths);
+        assert(serial.live_lane_steps == parallel.live_lane_steps);
+        assert(serial.issued_lane_steps == parallel.issued_lane_steps);
+        assert(serial.price == parallel.price && serial.std_error == parallel.std_error);
+    }
     // Adaptive compaction fires exactly at its threshold: one dead lane
     // fewer and the register is left alone, at the threshold it compacts.
     // (A fully dead register compacts whatever the threshold, so the
