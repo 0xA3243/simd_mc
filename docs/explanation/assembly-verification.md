@@ -172,18 +172,3 @@ g++ -std=c++23 -O3 -march=native -DSIMD_MC_VERIFY examples/simd_exp.cpp -o /tmp/
 /tmp/exp    # 8-wide exp(): worst relative error 8.48e-08
 ```
 
-## CUDA warp refill
-
-Build the [CUDA benchmark](cuda-engine.md#reproduce-the-benchmark), then inspect
-the generated device code with the CUDA toolkit on your path.
-
-```bash
-cuobjdump --dump-resource-usage build/cuda/benchmark_cuda_engine | c++filt
-cuobjdump --dump-sass build/cuda/benchmark_cuda_engine | grep -E 'VOTE|POPC|REDUX|ATOM|SHFL'
-```
-
-With NVCC 12.8.93 targeting SM 89, the uninstrumented `Refill<4, 8, 512>`
-walk used 29 registers per thread and zero local or shared memory.
-Look for warp votes and population counts in the refill code. The
-instrumented kernels also use `REDUX.MAX` for issued lane-step counts.
-The scheduler needs no atomics or survivor shuffles.

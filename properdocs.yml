@@ -56,7 +56,6 @@ nav:
       - Generated C++ reference: api/index.html
   - Explanation:
       - The dead lane problem: explanation/dead-lanes.md
-      - CUDA path engine: explanation/cuda-engine.md
       - Architecture: explanation/architecture.md
       - Assembly verification: explanation/assembly-verification.md
       - Benchmark results: explanation/benchmarks.md
