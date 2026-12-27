@@ -12,6 +12,8 @@ pricing automatically uses SIMD for eligible two-asset sheets, with a general
 scalar shared-path engine for other supported cases.
 This header-only library uses the [Sobol CMake package](https://github.com/bsandham/sobol#install-and-consume).
 OpenMP is optional.
+An optional [CUDA path engine](docs/explanation/cuda-engine.md) supports fixed lanes
+and warp-level refill for simulations with early exits.
 
 A knock-out barrier option dies the moment its path touches the barrier — but in a
 SIMD Monte Carlo that dead path keeps occupying its lane. At a barrier 5% below spot

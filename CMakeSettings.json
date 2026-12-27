@@ -1,0 +1,34 @@
+{
+  "configurations": [
+    {
+      "name": "GCC-Release",
+      "generator": "Ninja",
+      "configurationType": "Release",
+      "buildRoot": "${projectDir}\\out\\build\\${name}",
+      "installRoot": "${projectDir}\\out\\install\\${name}",
+      "cmakeCommandArgs": "",
+      "buildCommandArgs": "",
+      "ctestCommandArgs": "",
+      "inheritEnvironments": [ "mingw_64" ],
+      "environments": [
+        {
+          "MINGW64_ROOT": "C:\\msys64\\ucrt64",
+          "BIN_ROOT": "${env.MINGW64_ROOT}\\bin",
+          "PATH": "${env.BIN_ROOT};${env.PATH}"
+        }
+      ],
+      "variables": [
+        {
+          "name": "CMAKE_C_COMPILER",
+          "value": "C:/msys64/ucrt64/bin/gcc.exe",
+          "type": "FILEPATH"
+        },
+        {
+          "name": "CMAKE_CXX_COMPILER",
+          "value": "C:/msys64/ucrt64/bin/g++.exe",
+          "type": "FILEPATH"
+        }
+      ]
+    }
+  ]
+}
