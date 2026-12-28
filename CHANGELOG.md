@@ -7,9 +7,14 @@ Prose release notes. The numerical results behind each change live in
 
 ### Changed
 
-- Depend on Sobol v0.3.0: repeated Owen lookups use prepared byte tables, and
+- Depend on Sobol v0.5.0: repeated Owen lookups use prepared byte tables, and
   scramble matrices are built only for the requested dimensions while padded
-  strides remain zero for vector loads. Seeded LinearMatrixShift draws on padded
+  strides remain zero for vector loads. LinearMatrixShift preparation defers
+  the upper 16 directions until a path requires them; for larger schedules
+  with multiple workers, `replicate` can prepare up to eight upcoming LMS
+  nets together, while pricing callbacks are still invoked sequentially in
+  seed order (including stateful or nested callbacks) and a single worker
+  prepares its net directly. Seeded LinearMatrixShift draws on padded
   lanes change; no public API changed.
 
 - SIMD pricing uses digitally shifted Sobol draws. CMake and Bazel fetch the
