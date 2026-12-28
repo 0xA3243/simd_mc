@@ -62,6 +62,20 @@ inline FloatV floor(FloatV x) {
 inline FloatV int_to_float(IntV x)   { return stdx::static_simd_cast<FloatV>(x); }
 inline IntV   float_to_int(FloatV x) { return stdx::static_simd_cast<IntV>(x); }
 
+// Exponential polynomial on [-ln(2)/2, ln(2)/2].
+inline FloatV exp_reduced(FloatV r) {
+    constexpr float c1 = 1.0f, c2 = 0.5f, c3 = 0.1666666716f;
+    constexpr float c4 = 0.0416664853f, c5 = 0.0083312546f, c6 = 0.0013842773f;
+
+    FloatV poly = FloatV(c6);
+    poly = poly * r + FloatV(c5);
+    poly = poly * r + FloatV(c4);
+    poly = poly * r + FloatV(c3);
+    poly = poly * r + FloatV(c2);
+    poly = poly * r + FloatV(c1);
+    return poly * r + FloatV(1.0f);
+}
+
 } // namespace fast
 
 /// vectorised exp(x)
@@ -74,22 +88,13 @@ inline FloatV simd_exp(FloatV x) {
     constexpr float log2e  = 1.44269504088896341f;
     constexpr float ln2_hi = 0.693145751953125f;
     constexpr float ln2_lo = 1.42860682030941723e-6f;
-    constexpr float c1 = 1.0f, c2 = 0.5f, c3 = 0.1666666716f;
-    constexpr float c4 = 0.0416664853f, c5 = 0.0083312546f, c6 = 0.0013842773f;
-
     x = stdx::max(x, FloatV(-87.3f));                           // vmaxps
     x = stdx::min(x, FloatV(88.7f));                            // vminps
 
     FloatV n = fast::floor(x * FloatV(log2e) + FloatV(0.5f));   // 3 SIMD ops
     FloatV r = x - n * FloatV(ln2_hi) - n * FloatV(ln2_lo);     // vfmsub chain
 
-    FloatV poly = FloatV(c6);
-    poly = poly * r + FloatV(c5);
-    poly = poly * r + FloatV(c4);
-    poly = poly * r + FloatV(c3);
-    poly = poly * r + FloatV(c2);
-    poly = poly * r + FloatV(c1);
-    poly = poly * r + FloatV(1.0f);
+    const FloatV poly = fast::exp_reduced(r);
 
     // 2^n: convert n to int (vcvttps2dq), add bias, shift to exponent field
     IntV int_n      = fast::float_to_int(n);                     // vcvttps2dq

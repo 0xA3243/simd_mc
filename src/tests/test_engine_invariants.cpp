@@ -46,6 +46,36 @@ static std::pair<int, int> count_draws(Barrier barrier) {
 
 int main() {
     {
+        // A model wrapper and full metadata force the general evolution
+        // and refill paths. Compare identical draws across empty registers,
+        // partial refills, short tails and both exponent ranges.
+        struct ReferenceGBM : models::GBM {};
+        constexpr int paths = 37 * simd_width + 3;
+        for (int steps : {1, 17, 252}) {
+            for (int threshold : {1, simd_width}) {
+                const SimConfig config{.n_paths = paths, .n_steps = steps,
+                    .n_threads = 1, .compaction_threshold = threshold};
+                for (float level : {0.0f, 95.0f}) {
+                    ReferenceGBM model;
+                    model.set_timestep(config.dt());
+                    const barriers::DownAndOut barrier{level};
+                    MonteCarloEngine<FloatV, ReferenceGBM, barriers::DownAndOut,
+                        payoffs::Call, refill::AntitheticPreferred, compaction::Adaptive,
+                        rng::Sobol<FloatV>> reference(model, barrier, payoffs::Call{},
+                            refill::AntitheticPreferred{config.initial_spot, steps},
+                            compaction::Adaptive{threshold}, rng::Sobol<FloatV>(config.seed));
+                    const auto expected = reference.run(paths, steps, config.dt(), config.discount_factor());
+                    const auto actual = price(models::GBM{}, barrier, payoffs::Call{}, config);
+                    assert(!actual.truncated && actual.paths_simulated == paths);
+                    assert(actual.live_lane_steps == expected.live_lane_steps);
+                    assert(actual.issued_lane_steps == expected.issued_lane_steps);
+                    assert(std::abs(actual.price - expected.price) < 1.e-6);
+                    assert(std::abs(actual.std_error - expected.std_error) < 1.e-6);
+                }
+            }
+        }
+    }
+    {
         constexpr int width = FloatV::size();
         LaneRegister<FloatV> lanes;
         lanes.clear();

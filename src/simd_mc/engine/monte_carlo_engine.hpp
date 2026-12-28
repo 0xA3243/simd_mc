@@ -6,9 +6,13 @@
 #include "../core/sim_config.hpp"
 #include "../concepts/all.hpp"
 #include "final_step_conditioning.hpp"
+#include "../refill/policies.hpp"
+#include "../compaction/strategies.hpp"
+#include "../rng/sobol.hpp"
 #include <cmath>
 #include <cstdint>
 #include <algorithm>
+#include <type_traits>
 
 namespace simd_mc {
 
@@ -55,6 +59,14 @@ public:
         refill_.fill(lanes, initial);
         lanes.alive = initial;
         lanes.needs_refill = !initial;
+        constexpr bool reuse_lanes = !TrackMetadata && !TrackWeight && !ConditionalFinalStep
+            && std::is_same_v<Refill, refill::AntitheticPreferred>
+            && std::is_same_v<Compaction, compaction::Adaptive>;
+        // Only the built-in policies without path IDs or weights can replay
+        // the initial fill. Lane roles stay fixed between compactions.
+        const Lanes fresh = lanes;
+        Mask anti = antithetic_mask(lanes);
+        const auto step_limit = static_cast<std::int64_t>(n_paths) * n_steps * 2;
         int    paths_done = 0;
         int    completed_count = 0;
         double welford_mean = 0.0;
@@ -97,17 +109,24 @@ public:
             }
 
             // negate Z for antithetic-tagged lanes
-            Z = apply_antithetic(lanes, Z);
+            if constexpr (!reuse_lanes) anti = antithetic_mask(lanes);
+            Z = select(anti, -Z, Z);
 
             V spot_before = lanes.spot;
             Mask was_alive = lanes.alive;
-            lanes.spot = model_.evolve(lanes.spot, Z, dt);
+            lanes.spot = evolve(lanes.spot, Z, dt);
 
             lanes.alive = barrier_.check(
                 spot_before, lanes.spot, U, dt, lanes.alive
             );
 
             Mask steps_done = decrement_counters(lanes);
+
+            total_live_steps += popcount(was_alive);
+            total_steps++;
+            if constexpr (reuse_lanes) {
+                if (all_of(lanes.alive && !steps_done) && total_steps <= step_limit) continue;
+            }
 
             Mask completed = lanes.alive && steps_done;
             if (any_of(completed)) {
@@ -135,12 +154,19 @@ public:
             stdx::where(float_mask_to_int(newly_dead), lanes.steps_remaining) = IntV(0);
             lanes.needs_refill = (!lanes.alive) || completed;
 
-            total_live_steps += popcount(was_alive);
-            total_steps++;
+            if constexpr (reuse_lanes) {
+                if (none_of(lanes.alive) && n_paths - paths_admitted >= int(W)) {
+                    lanes = fresh;
+                    paths_admitted += W;
+                } else {
+                    refill_available(lanes, paths_admitted, n_paths);
+                }
+                anti = antithetic_mask(lanes);
+            } else {
+                refill_available(lanes, paths_admitted, n_paths);
+            }
 
-            refill_available(lanes, paths_admitted, n_paths);
-
-            if (total_steps > static_cast<std::int64_t>(n_paths) * n_steps * 2) {
+            if (total_steps > step_limit) {
                 was_truncated = true;
                 break;
             }
@@ -221,12 +247,23 @@ private:
         }
     }
 
-    /// negate Z for antithetic lanes
-    static V apply_antithetic(const Lanes& lanes, V Z) {
+    V evolve(V spot, V z, float dt) {
+        if constexpr (std::is_same_v<Model, models::GBM> && std::is_same_v<RNG, rng::Sobol<V>>) {
+            // The centred Sobol grid gives u >= 2^-24, hence a Box-Muller
+            // radius below 5.77. With room for rounding, |z| < 6. If the
+            // whole exponent fits inside +/- ln(2)/2, range reduction
+            // would subtract zero and multiply the polynomial by one.
+            if (std::abs(model_.drift_per_step) + 6.0f * std::abs(model_.vol_sqrt_dt) < 0.34f)
+                return spot * fast::exp_reduced(V(model_.drift_per_step) + V(model_.vol_sqrt_dt) * z);
+        }
+        return model_.evolve(spot, z, dt);
+    }
+
+    static Mask antithetic_mask(const Lanes& lanes) {
         Mask is_anti;
         for (std::size_t i = 0; i < W; ++i)
             is_anti[i] = (lanes.role[i] == LaneRole::Antithetic);
-        return select(is_anti, -Z, Z);
+        return is_anti;
     }
 
     /// decrement step counters — 3 SIMD instructions:
