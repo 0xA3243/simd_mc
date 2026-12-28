@@ -40,7 +40,7 @@ For one monitoring date, W=1, R=g*q. For a single intermediate midpoint plus T, 
 
 ## Implementation and statistical requirements
 
-Standalone C++ strict FP64 reference, no fast-math. Standard Philox4x32-10 with known-answer checks; open uniforms; clearly separated seed/path/node/purpose identities. Normal transforms and exact bridge transition must be explicit. Fixed-budget validation with independent replicates, no tuning on validation seeds. Record actual cost, variance times cost, and confidence coverage. CPU and GPU comparison need distinguish identical raw uniforms from different floating-point/normal transforms.
+Standalone C++ strict FP64 reference, no fast-math. Standard Philox4x32-10 with known-answer checks; open uniforms; clearly separated seed/path/node/purpose identities. Normal transforms and exact bridge transition must be explicit. Fixed-budget validation with independent replicates, no tuning on validation seeds. Record actual cost, variance times cost, and confidence coverage.
 
 Continuous down-and-out analytical reference can be obtained from the killed lognormal transition density and validated by independent quadrature. Use correct branch lower=max(log(K/H),0) for calls, preserve dividends/discounting, and handle sigma=0/T=0 separately. Tests include H above/below K and barrier initially touched.
 

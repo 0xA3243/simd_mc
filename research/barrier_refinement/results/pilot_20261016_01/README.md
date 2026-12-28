@@ -31,7 +31,7 @@ Run `test_core.cpp`, compile `probe.cpp` using g++13.3 with `-std=c++20 -O3 -Wal
 python3 research/barrier_refinement/run_pilot.py --probe /tmp/barrier_probe --output /tmp/barrier_pilot_new
 ```
 
-The runner pins its child process to the first allowed logical CPU (CPU0 in this run). The WSL virtual machine reports Intel Core i5-14600KF and 16 logical CPUs. No GPU execution occurred. Method order rotates/reverses across replicates. Timed loops include validation, RNG, arithmetic, statistics and checksums; they exclude CSV formatting and the one-time analytic baseline. Baseline timing is retained in metadata. CPU frequency, neighboring workload and virtualization are not controlled; precision-efficiency inference needs replication.
+The runner pins its child process to the first allowed logical CPU (CPU0 in this run). The WSL virtual machine reports Intel Core i5-14600KF and 16 logical CPUs. Method order rotates/reverses across replicates. Timed loops include validation, RNG, arithmetic, statistics and checksums; they exclude CSV formatting and the one-time analytic baseline. Baseline timing is retained in metadata. CPU frequency, neighboring workload and virtualization are not controlled; precision-efficiency inference needs replication.
 
 `raw.csv` contains all 270 rows; `summary.csv` contains 90 pooled rows; `metadata.json` records all commands, compiler reports, seeds and affinity. Persisting CSVs normalized CRLF to LF; universal-newline text was checked identical to the original output.
 

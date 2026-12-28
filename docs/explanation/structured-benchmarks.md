@@ -32,8 +32,7 @@ Measured on 2026-11-29 with GCC 13.3.0, `-O3 -march=native -ffast-math
 -fopenmp`, in WSL2 on a virtualized Intel Core i5-13420H (12 visible logical
 CPUs, AVX2 available). The structured engine was requested to use one worker;
 its path evolution is scalar, so AVX2 availability does not imply this workload
-uses SIMD. No NVIDIA tooling or GPU device was visible. QuantLib is the 1.44
-Python wheel; its compiler flags are not established here.
+uses SIMD. QuantLib is the 1.44 Python wheel. Its compiler flags are unknown.
 
 | Product | Sheets | Mode | p50 ms | p95 ms |
 |:--|--:|:--|--:|--:|
@@ -78,10 +77,9 @@ QuantLib 1.44's `MCEuropeanBasketEngine` prices the same best-of call, with
 one time step, pseudorandom draws, 100,000 paths and seed 42. Its normal generator
 is different, so the same seed does not imply paired paths. QuantLib executes
 eight separate prices, not a shared-path batch. Both include setup; the QuantLib
-measurement includes Python wrapper overhead. This is a comparison of specific
-implementations, not a general library ranking. Neither implementation uses a
-GPU. ORE 1.8.17.0 was installed and imported, but no equivalent Phoenix script
-was validated; there is no ORE timing or accuracy result here. ORE supports
+measurement includes Python wrapper overhead. Both timings are specific to the
+CPU implementations tested. ORE 1.8.17.0 was installed and imported. No ORE
+Phoenix script was validated, so there is no ORE timing or accuracy result. ORE supports
 [scripted trades](https://opensourcerisk.org/documentation/), but an existing
 autocallable example has different terms and is not a valid comparison. A separate
 [independent numerical Phoenix reference](phoenix-reference.md) checks that payoff.

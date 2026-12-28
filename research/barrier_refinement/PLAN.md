@@ -4,7 +4,7 @@ User delegates research and implementation choices; use cheaper agents for routi
 
 ## Current state, 2026-10-16
 
-The previous `/tmp/simd_mc-barrier-research` worktree disappeared during an environment transition. Git research branch still points to base 74a35e9, so it contains no recoverable research commits. The previous temporary files, environment results, and agent conclusions cannot be treated as current verified evidence. Earlier notes remain at `out/analysis/gpu_literature_notes.md`. No prior benchmark result is carried forward.
+The previous `/tmp/simd_mc-barrier-research` worktree disappeared during an environment transition. Git research branch still points to base 74a35e9, so it contains no recoverable research commits. The previous temporary files, environment results, and agent conclusions cannot be treated as current verified evidence. No prior benchmark result is carried forward.
 
 The previous turn made progress: it derived a constructive reflected-bridge sampler, checked primary literature, and established a working Windows smoke command. This turn must make that derivation persistent and executable and revalidate the environment.
 
@@ -19,7 +19,7 @@ The previous turn made progress: it derived a constructive reflected-bridge samp
 
 ## Phase 1: executable falsification
 
-1. Recheck Windows CPU tools and GPU capabilities. Prefer configured Windows GCC; if unavailable in this permission context, document and use installed Linux tools for the standalone probe.
+1. Recheck the Windows CPU toolchain. Prefer configured Windows GCC; if unavailable in this permission context, document and use installed Linux tools for the standalone probe.
 2. Independently verify reflection/conditioning derivation in DESIGN.md and examine nearest primary prior art.
 3. Implement exact-transition GBM discrete baseline, terminal-conditioned bridge baseline, full-grid continuous-price control residual, reflected crossing-conditioned residual, and Rao-Blackwellized reflected residual.
 4. Deterministic tests: standard Philox known-answer; open uniforms; bridge means/covariance; exact supplied-normal skeletons; equality and zero-volatility rules; reflection weighting fixtures; one/two-monitor conditional expectations; continuous analytic reference versus numerical quadrature.
@@ -27,7 +27,7 @@ The previous turn made progress: it derived a constructive reflected-bridge samp
 
 ## Later phases
 
-Choose extension only after comparing actual evidence: coarse-interval decomposition/selection, conditioned sign-pattern smoothing for Greeks, correlated multi-asset barriers, or GPU persistent/refinement kernels. Scalar GBM results need deterministic/PDE/COS context; beating a weak MC baseline does not establish field-level significance.
+Choose extension only after comparing actual evidence: coarse-interval decomposition/selection, conditioned sign-pattern smoothing for Greeks, or correlated multi-asset barriers. Scalar GBM results need deterministic/PDE/COS context; beating a weak MC baseline does not establish field-level significance.
 
 ## Status
 

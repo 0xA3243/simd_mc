@@ -171,4 +171,3 @@ with `-DSIMD_MC_VERIFY` and fails if the worst relative error against `std::exp`
 g++ -std=c++23 -O3 -march=native -DSIMD_MC_VERIFY examples/simd_exp.cpp -o /tmp/exp
 /tmp/exp    # 8-wide exp(): worst relative error 8.48e-08
 ```
-

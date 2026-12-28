@@ -170,4 +170,3 @@ add_executable(test_lifecycle src/tests/test_lifecycle.cpp)
 target_link_libraries(test_lifecycle PRIVATE simd_mc)
 target_compile_options(test_lifecycle PRIVATE -UNDEBUG)
 add_test(NAME phoenix_lifecycle COMMAND test_lifecycle)
-

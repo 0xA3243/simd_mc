@@ -159,7 +159,7 @@ the remaining gap is discrete-monitoring bias, not engine error.
 ## What the tables do not show
 
 - No throughput comparison against a hand-written AVX2 scalar-and-batch
-  implementation, and none against a GPU. Absent, not won.
+  implementation.
 - No tail-latency distribution beyond the p95 above — the sustained harness keeps
   only mean and p95.
 - No measurement of the portable compaction fallback on hardware without
