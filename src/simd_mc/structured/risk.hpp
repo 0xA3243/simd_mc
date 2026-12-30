@@ -20,7 +20,7 @@ struct SpotBump {
 inline SpotBump validate_spot_bump(const Market& market, std::size_t asset, double relative_bump) {
     volatile double rounded_upper = 1.0 + relative_bump;
     volatile double rounded_lower = 1.0 - relative_bump;
-    if (asset >= market.spots.size() || !engine_finite(relative_bump) ||
+    if (asset >= market.spots.size() || !finite(relative_bump) ||
         relative_bump <= 0 || relative_bump >= 1 ||
         rounded_upper == 1.0 || rounded_lower == 1.0)
         throw std::invalid_argument("invalid spot delta asset or relative bump");
@@ -28,9 +28,9 @@ inline SpotBump validate_spot_bump(const Market& market, std::size_t asset, doub
     const double lower = spot * rounded_lower;
     const double upper = spot * rounded_upper;
     const double denominator = 2.0 * relative_bump * spot;
-    if (!engine_finite(spot) || spot <= 0 || !engine_finite(lower) ||
-        !engine_finite(upper) || lower <= 0 || lower == spot || upper == spot || lower == upper ||
-        !engine_finite(denominator) || denominator <= 0)
+    if (!finite(spot) || spot <= 0 || !finite(lower) ||
+        !finite(upper) || lower <= 0 || lower == spot || upper == spot || lower == upper ||
+        !finite(denominator) || denominator <= 0)
         throw std::invalid_argument("invalid bumped spots");
     return {rounded_lower, rounded_upper, denominator};
 }
@@ -47,7 +47,7 @@ public:
     auto observe(std::size_t index, std::span<const double> spots) {
         scaled_.assign(spots.begin(), spots.end());
         scaled_[asset_] *= scale_;
-        if (!engine_finite(scaled_[asset_])) throw std::overflow_error("bumped spot overflow");
+        if (!finite(scaled_[asset_])) throw std::overflow_error("bumped spot overflow");
         return product_.observe(index, std::span<const double>(scaled_));
     }
 private:
@@ -71,7 +71,7 @@ SpotDeltaResult spot_delta(const Market& market, Product product, std::size_t as
                         paths, seed, workers);
     SpotDeltaResult result{quotes[1].difference / bump.denominator,
                            quotes[1].difference_std_error / bump.denominator};
-    if (!detail::engine_finite(result.delta) || !detail::engine_finite(result.std_error))
+    if (!detail::finite(result.delta) || !detail::finite(result.std_error))
         throw std::overflow_error("spot delta statistics overflow");
     return result;
 }
@@ -86,27 +86,27 @@ SpotDeltaResult spot_delta_impl(const Market& market, Terms terms, std::size_t a
                                 std::uint64_t seed, int workers, Price price_fn) {
     const auto bump = structured::detail::validate_spot_bump(market, asset, relative_bump);
     if (market.spots.size() != 2 || terms.reference_spots.size() != 2)
-        throw std::invalid_argument("simd prototype requires two assets and references");
+        throw std::invalid_argument("SIMD pricing requires two assets and references");
     const double reference = terms.reference_spots[asset];
-    if (!structured::detail::engine_finite(reference) || reference <= 0)
+    if (!structured::detail::finite(reference) || reference <= 0)
         throw std::invalid_argument("invalid reference spot");
     Terms lower = terms, upper = std::move(terms);
     lower.reference_spots[asset] = reference / bump.lower;
     upper.reference_spots[asset] = reference / bump.upper;
-    if (!structured::detail::engine_finite(lower.reference_spots[asset]) ||
-        !structured::detail::engine_finite(upper.reference_spots[asset]) ||
+    if (!structured::detail::finite(lower.reference_spots[asset]) ||
+        !structured::detail::finite(upper.reference_spots[asset]) ||
         lower.reference_spots[asset] <= 0 || upper.reference_spots[asset] <= 0)
-        throw detail_simd::RangeError("invalid bumped references");
+        throw std::invalid_argument("invalid bumped references");
     const float base_inv = detail_simd::f(1.0 / reference);
     const float lower_inv = detail_simd::f(1.0 / lower.reference_spots[asset]);
     const float upper_inv = detail_simd::f(1.0 / upper.reference_spots[asset]);
     if (base_inv == 0 || lower_inv == 0 || upper_inv == 0 ||
         base_inv == lower_inv || base_inv == upper_inv || lower_inv == upper_inv)
-        throw detail_simd::RangeError("spot delta bump is not representable in SIMD precision");
+        throw std::invalid_argument("spot delta bump is not representable in SIMD precision");
     auto quotes = price_fn(market, std::vector<Terms>{std::move(lower), std::move(upper)}, paths, seed, workers);
     SpotDeltaResult result{quotes[1].difference / bump.denominator,
                            quotes[1].difference_std_error / bump.denominator};
-    if (!structured::detail::engine_finite(result.delta) || !structured::detail::engine_finite(result.std_error))
+    if (!structured::detail::finite(result.delta) || !structured::detail::finite(result.std_error))
         throw std::overflow_error("spot delta statistics overflow");
     return result;
 }
@@ -122,25 +122,9 @@ inline SpotDeltaResult spot_delta(const Market& market, RainbowTerms terms, std:
 }
 } // namespace simd
 
-namespace detail {
-template<class Product>
-SpotDeltaResult builtin_spot_delta(const Market& market, Product product, std::size_t asset,
-                                   double bump, std::size_t paths, std::uint64_t seed, int workers) {
-    if (market.spots.size() == 2 && product.asset_count() == 2) {
-        try { return simd::spot_delta(market, product.terms(), asset, bump, paths, seed, workers); }
-        catch (const simd::detail_simd::RangeError&) {}
-        catch (const simd::detail_simd::EvolutionRangeError&) {}
-    }
-    return scalar::spot_delta(market, std::move(product), asset, bump, paths, seed, workers);
-}
- } // namespace detail
-
-template<class Product>
-SpotDeltaResult spot_delta(const Market& market, Product product, std::size_t asset,
+template<SimdProduct Product>
+SpotDeltaResult spot_delta(const Market& market, const Product& product, std::size_t asset,
                            double bump, std::size_t paths, std::uint64_t seed = 42, int workers = 0) {
-    if constexpr (std::is_same_v<Product, Phoenix> || std::is_same_v<Product, Rainbow>)
-        return detail::builtin_spot_delta(market, std::move(product), asset, bump, paths, seed, workers);
-    else
-        return scalar::spot_delta(market, std::move(product), asset, bump, paths, seed, workers);
+    return simd::spot_delta(market, product.terms(), asset, bump, paths, seed, workers);
 }
 } // namespace simd_mc::structured

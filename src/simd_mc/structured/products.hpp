@@ -1,7 +1,7 @@
 #pragma once
 
+#include "../core/finite.hpp"
 #include <algorithm>
-#include <bit>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -20,11 +20,8 @@ struct Cashflow {
 };
 
 namespace detail {
-// std::isfinite can be optimised away under the library's -ffast-math flags.
-inline bool finite(double x) {
-    return (std::bit_cast<std::uint64_t>(x) & UINT64_C(0x7ff0000000000000)) !=
-           UINT64_C(0x7ff0000000000000);
-}
+using simd_mc::detail::finite;
+
 inline void require(bool condition, const char* message) {
     if (!condition) throw std::invalid_argument(message);
 }

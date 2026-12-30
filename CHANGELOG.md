@@ -31,9 +31,18 @@ Prose release notes. The numerical results behind each change live in
   the measurements are in
   [structured benchmark results](docs/explanation/structured-benchmarks.md#skipping-finished-quotes).
 
-- Default built-in structured pricing, spot delta, and dated Phoenix valuation
-  route eligible trades through the SIMD kernels. Use `structured::scalar` for
-  the double-precision reference stream.
+- **Breaking change.** Default structured pricing, delta and lifecycle calls
+  require two-asset built-ins, matching schedules and representable inputs.
+  They propagate errors without retrying. Use `structured::scalar` explicitly
+  for custom products, other dimensions or the reference stream. Fixed and
+  net Phoenix quotes with two deterministic legs report `EngineUsed::Deterministic`.
+- Pricing builds require OpenMP. Native compaction supports SSE2, AVX2 and
+  AVX-512F. Unsupported SIMD widths fail at compile time.
+- Custom barriers must declare `uses_uniforms`. The builder requires
+  `validate()` on barriers and payoffs and `initially_alive(spot)` on barriers.
+  Compaction policies must accept `maybe_compact(lanes, clear_tail)`.
+- Extreme batch log returns use packed double arithmetic. Zero-volatility
+  bridge knock-ins evaluate the known crossing directly.
 - Discrete barrier batches evaluate terminal payoffs, portfolio weights, and
   per-lane moments in SIMD. Four-lane numeric compaction uses SSE2 shuffles.
 

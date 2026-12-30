@@ -10,8 +10,8 @@ utilisation stays above 90% instead of decaying to 25–45%.
 
 The structured engine prices correlated GBM Phoenix notes and rainbow options
 on shared paths and reports quote errors and paired uncertainty in differences.
-It uses SIMD for eligible two-asset sheets with a shared schedule and the
-general scalar engine for other supported cases. Numerical checks cover specific rainbow and
+The default API requires two assets and a shared schedule. Select
+`structured::scalar` explicitly for other asset counts or heterogeneous schedules. Numerical checks cover specific rainbow and
 Phoenix cases, not every contract or model. See [vectorised structured
 pricing](explanation/vectorised-structured.md) and the [current
 comparison](explanation/current-comparison.md) for scope, measurements and caveats.

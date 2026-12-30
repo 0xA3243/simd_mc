@@ -1,6 +1,6 @@
 # Vectorised structured pricing
 
-`engine.hpp` evolves one shared path at a time with double precision; it is the
+`engine_scalar.hpp` evolves one shared path at a time with double precision; it is the
 reference implementation. `engine_simd.hpp` is the fast path: `simd::price_phoenix`
 and `simd::price_rainbow` evolve `std::experimental::native_simd<float>` lanes —
 one SIMD lane per path — reusing the same hand-rolled `simd_exp` and digitally shifted Sobol draws as the
@@ -114,10 +114,10 @@ ns/path (rainbow) and 700–760 ns/path (Phoenix) scalar, against 110–114 and
 Each product must have exactly two reference spots. SIMD setup rejects values
 outside the normal single-precision range, and detects unsupported exponential,
 evolution, ratio, and non-finite payoff results rather than silently returning a
-clamped or non-finite quote. `structured::price` can route those inputs to the
-double-precision engine. When both Phoenix assets are deterministic, the pricer
-reuses the scalar engine for two identical paths and returns zero sampling
-error. When one leg is deterministic, setup evaluates its barrier decisions in
+clamped or non-finite quote. `structured::price` propagates those errors. Call
+`structured::scalar::price` to select the double-precision engine.
+With two deterministic Phoenix assets, the fixed and net pricers evaluate the
+known cashflows once in double precision and report zero sampling error. When one leg is deterministic, setup evaluates its barrier decisions in
 double precision and the stochastic leg uses SIMD paths.
 
 The performance figures above predate the range checks and the SIMD moments

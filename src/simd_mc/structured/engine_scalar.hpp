@@ -1,7 +1,7 @@
 #pragma once
 
+#include "../core/finite.hpp"
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -23,25 +23,19 @@ struct Market {
     double rate = 0.0;
 };
 
-enum class EngineUsed { Scalar, Simd };
+enum class EngineUsed { Scalar, Simd, Deterministic };
 
 struct QuoteResult {
     double mean = 0.0;
     double std_error = 0.0;
     double difference = 0.0;
     double difference_std_error = 0.0;
-    // Which engine priced this quote. Scalar is the default: the scalar
-    // engine always reports Scalar, and the dispatch fallback paths return
-    // scalar::price results unchanged, so a quote only reports Simd when
-    // the SIMD engine actually priced it.
     EngineUsed engine = EngineUsed::Scalar;
 };
 
 namespace detail {
-// Bitwise check remains effective under -ffast-math.
-inline bool engine_finite(double x) {
-    return (std::bit_cast<std::uint64_t>(x) & 0x7ff0000000000000ULL) != 0x7ff0000000000000ULL;
-}
+using simd_mc::detail::finite;
+
 inline std::uint64_t mix(std::uint64_t x) {
     x += 0x9e3779b97f4a7c15ULL;
     x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -85,17 +79,17 @@ struct Moments {
 };
 inline std::vector<std::vector<double>> factor(const Market& m) {
     const auto n = m.spots.size();
-    if (!n || m.volatilities.size() != n || m.dividend_yields.size() != n || m.correlation.size() != n || !engine_finite(m.rate))
+    if (!n || m.volatilities.size() != n || m.dividend_yields.size() != n || m.correlation.size() != n || !finite(m.rate))
         throw std::invalid_argument("inconsistent market dimensions or rate");
     for (std::size_t i=0; i<n; ++i) {
-        if (!engine_finite(m.spots[i]) || m.spots[i] <= 0 || !engine_finite(m.volatilities[i]) || m.volatilities[i] < 0 || !engine_finite(m.dividend_yields[i]) || m.correlation[i].size() != n)
+        if (!finite(m.spots[i]) || m.spots[i] <= 0 || !finite(m.volatilities[i]) || m.volatilities[i] < 0 || !finite(m.dividend_yields[i]) || m.correlation[i].size() != n)
             throw std::invalid_argument("invalid asset parameters");
     }
     constexpr double tol = 1e-10;
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
             const double x = m.correlation[i][j];
-            if (!engine_finite(x) || x < -1.0 - tol || x > 1.0 + tol ||
+            if (!finite(x) || x < -1.0 - tol || x > 1.0 + tol ||
                 std::abs(x - m.correlation[j][i]) > tol ||
                 (i == j && std::abs(x - 1.0) > tol))
                 throw std::invalid_argument("invalid correlation matrix");
@@ -133,7 +127,7 @@ std::vector<QuoteResult> price(const Market& market, std::vector<Product> produc
         if (p.asset_count() != market.spots.size() || p.observation_times().empty()) throw std::invalid_argument("invalid product dimensions or schedule");
         double previous = 0;
         for (double t : p.observation_times()) {
-            if (!detail::engine_finite(t) || t <= previous) throw std::invalid_argument("observation times must be finite, positive and strictly increasing");
+            if (!detail::finite(t) || t <= previous) throw std::invalid_argument("observation times must be finite, positive and strictly increasing");
             times.push_back(t); previous=t;
         }
     }
@@ -149,7 +143,7 @@ std::vector<QuoteResult> price(const Market& market, std::vector<Product> produc
             const double volatility = market.volatilities[i];
             drift[step][i] = (market.rate - market.dividend_yields[i] - 0.5 * volatility * volatility) * dt;
             diffusion[step][i] = volatility * std::sqrt(dt);
-            if (!detail::engine_finite(drift[step][i]) || !detail::engine_finite(diffusion[step][i]))
+            if (!detail::finite(drift[step][i]) || !detail::finite(diffusion[step][i]))
                 throw std::invalid_argument("market parameters overflow during evolution");
         }
         last_time = times[step];
@@ -192,17 +186,17 @@ std::vector<QuoteResult> price(const Market& market, std::vector<Product> produc
                         double z = 0;
                         for (std::size_t j = 0; j <= i; ++j) z += l[i][j] * normals[j];
                         spots[i] *= std::exp(drift[step][i] + diffusion[step][i] * z);
-                        if (!detail::engine_finite(spots[i])) out.invalid = true;
+                        if (!detail::finite(spots[i])) out.invalid = true;
                     }
                     for (std::size_t q = 0; q < local.size(); ++q) {
                         const auto& schedule = local[q].observation_times();
                         if (!done[q] && indices[q] < schedule.size() && schedule[indices[q]] == t) {
                             const auto flow = local[q].observe(indices[q]++, std::span<const double>(spots));
-                            if (!detail::engine_finite(flow.amount) || !detail::engine_finite(flow.payment_time) ||
+                            if (!detail::finite(flow.amount) || !detail::finite(flow.payment_time) ||
                                 flow.payment_time < t) out.invalid = true;
                             const double pv = flow.amount * std::exp(-market.rate * flow.payment_time);
                             values[q] += pv;
-                            if (!detail::engine_finite(pv) || !detail::engine_finite(values[q])) out.invalid = true;
+                            if (!detail::finite(pv) || !detail::finite(values[q])) out.invalid = true;
                             done[q] = flow.terminated;
                         }
                     }
@@ -232,8 +226,8 @@ std::vector<QuoteResult> price(const Market& market, std::vector<Product> produc
                      static_cast<double>(diffs[q].mean), diffs[q].standard_error(),
                      EngineUsed::Scalar};
         const auto& quote = quotes[q];
-        if (!detail::engine_finite(quote.mean) || !detail::engine_finite(quote.std_error) ||
-            !detail::engine_finite(quote.difference) || !detail::engine_finite(quote.difference_std_error))
+        if (!detail::finite(quote.mean) || !detail::finite(quote.std_error) ||
+            !detail::finite(quote.difference) || !detail::finite(quote.difference_std_error))
             throw std::overflow_error("quote statistics overflow");
     }
     return quotes;

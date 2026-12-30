@@ -8,8 +8,9 @@
 
 **Monte Carlo pricing for barrier options and structured products in C++23.**
 The barrier API uses stream-compacting `std::experimental::simd`. Structured
-pricing automatically uses SIMD for eligible two-asset sheets, with a general
-scalar shared-path engine for other supported cases.
+pricing requires two assets and a shared schedule. Unsupported requests fail
+without switching engines. Call `structured::scalar::price` explicitly for the
+general double-precision engine.
 This header-only library uses the [Sobol CMake package](https://github.com/bsandham/sobol#install-and-consume).
 OpenMP is required, including for single-worker builds.
 
@@ -114,8 +115,9 @@ Phoenix notes in one local measurement. Paired standard errors quantify sampling
 uncertainty in quote differences. See [structured benchmarks](docs/explanation/structured-benchmarks.md)
 for the workload and caveats.
 
-`structured::price` uses SIMD for eligible two-asset Phoenix and rainbow sheets
-with a shared schedule. `structured::simd` provides the explicit SIMD entry
+`structured::price` uses SIMD for two-asset Phoenix and rainbow sheets with a
+shared schedule. A Phoenix with two zero volatilities has one known path and
+reports `EngineUsed::Deterministic` with zero sampling error. `structured::simd` provides the explicit SIMD entry
 points. The opt-in `structured::simd::price_phoenix_compact` packs surviving
 paths between observations, removing a path once all its quotes have terminated;
 it uses a different random stream. `structured::scalar` provides the double-precision reference and

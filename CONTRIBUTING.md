@@ -80,7 +80,7 @@ each supported width:
 
 Two exceptions, both narrow: scalar code is allowed where it *is* the
 specification (the double-precision reference engine in
-`src/simd_mc/structured/engine.hpp`, which exists to validate the fast path and to
+`src/simd_mc/structured/engine_scalar.hpp`, which exists to validate the fast path and to
 price what the vectorised path does not cover), and where it runs once at setup
 rather than per path or per step.
 

@@ -81,11 +81,11 @@ inline LifecycleSetup prepare_phoenix_lifecycle(
         auto it = fixings.find(dated.observation_dates[next]);
         detail::require(it != fixings.end(), "missing historical Phoenix fixing");
         const auto flow = replay.observe(next, it->second);
-        detail::require(detail::engine_finite(flow.amount), "historical cashflow overflow");
+        detail::require(detail::finite(flow.amount), "historical cashflow overflow");
         if (dated.payment_dates[next] > valuation_date) {
             const double pv = flow.amount * std::exp(-market.rate * detail::act365(valuation_date, dated.payment_dates[next]));
             result.known_unpaid_pv += pv;
-            detail::require(detail::engine_finite(pv) && detail::engine_finite(result.known_unpaid_pv), "known cashflow valuation overflow");
+            detail::require(detail::finite(pv) && detail::finite(result.known_unpaid_pv), "known cashflow valuation overflow");
         }
         if (flow.terminated) { result.terminated = true; ++next; break; }
     }
@@ -115,7 +115,7 @@ inline PhoenixLifecycleQuote price_phoenix_lifecycle(
             std::move(setup.payments))}, paths, seed, workers).front();
         result.value += quote.mean;
         result.std_error = quote.std_error;
-        detail::require(detail::engine_finite(result.value), "lifecycle value overflow");
+        detail::require(detail::finite(result.value), "lifecycle value overflow");
     }
     return result;
 }
@@ -129,7 +129,7 @@ inline PhoenixLifecycleQuote price_phoenix_lifecycle(
         std::uint64_t seed = 42, int workers = 0) {
     auto setup = detail::prepare_phoenix_lifecycle(
         std::move(dated), valuation_date, fixings, market, paths, workers);
-    detail::require(setup.replay.asset_count() == 2, "simd prototype requires two assets");
+    detail::require(setup.replay.asset_count() == 2, "SIMD pricing requires two assets");
     auto& result = setup.result;
     if (!result.terminated) {
         auto terms = setup.replay.terms();
@@ -142,26 +142,16 @@ inline PhoenixLifecycleQuote price_phoenix_lifecycle(
         terms.payment_times = std::move(setup.payments);
         if (terms.memory) {
             terms.coupon_rates.front() += setup.replay.accrued_coupon_rate();
-            detail::require(detail::engine_finite(terms.coupon_rates.front()), "historical coupon overflow");
+            detail::require(detail::finite(terms.coupon_rates.front()), "historical coupon overflow");
         }
         auto quote = price_phoenix(market, std::vector{std::move(terms)}, paths, seed, workers).front();
         result.value += quote.mean;
         result.std_error = quote.std_error;
-        detail::require(detail::engine_finite(result.value), "lifecycle value overflow");
+        detail::require(detail::finite(result.value), "lifecycle value overflow");
     }
     return result;
 }
 } // namespace simd
 
-inline PhoenixLifecycleQuote price_phoenix_lifecycle(
-        DatedPhoenixTerms dated, std::chrono::sys_days valuation_date,
-        const PhoenixFixings& fixings, const Market& market, std::size_t paths,
-        std::uint64_t seed = 42, int workers = 0) {
-    if (market.spots.size() == 2 && dated.terms.reference_spots.size() == 2) {
-        try { return simd::price_phoenix_lifecycle(dated, valuation_date, fixings, market, paths, seed, workers); }
-        catch (const simd::detail_simd::RangeError&) {}
-        catch (const simd::detail_simd::EvolutionRangeError&) {}
-    }
-    return scalar::price_phoenix_lifecycle(std::move(dated), valuation_date, fixings, market, paths, seed, workers);
-}
+using simd::price_phoenix_lifecycle;
 } // namespace simd_mc::structured

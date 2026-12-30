@@ -14,7 +14,7 @@
 /// bit-identical results for any worker count — the same guarantee the scalar
 /// engine makes.
 ///
-/// Scope and differences from engine.hpp:
+/// Scope and differences from engine_scalar.hpp:
 ///   * two assets only (the benchmark and documentation case);
 ///   * all products in one call must share one observation/payment schedule
 ///     (the scalar engine permits heterogeneous schedules via a union grid);
@@ -49,16 +49,13 @@ static constexpr std::size_t W = FloatV::size();
 
 namespace detail_simd {
 
-struct RangeError : std::invalid_argument { using std::invalid_argument::invalid_argument; };
-struct EvolutionRangeError : std::overflow_error { using std::overflow_error::overflow_error; };
-
 inline float f(double x) {
     // Require normal float values: fast-math builds may flush subnormals to zero.
     constexpr double lo = std::numeric_limits<float>::min();
     constexpr double hi = std::numeric_limits<float>::max();
-    if (!detail::engine_finite(x) || x > hi || x < -hi ||
+    if (!detail::finite(x) || x > hi || x < -hi ||
         (x != 0.0 && x < lo && x > -lo))
-        throw RangeError("value outside SIMD float range");
+        throw std::invalid_argument("value outside SIMD float range");
     return static_cast<float>(x);
 }
 // Bit tests remain reliable when compiled with -ffast-math.
@@ -103,8 +100,8 @@ inline typename DoubleV::mask_type widen_mask(MaskV x) {
     return stdx::__proposed::static_simd_cast<DoubleV>(x);
 }
 inline float discount(double exponent) {
-    if (!detail::engine_finite(exponent) || exponent < -86.0 || exponent > 88.0)
-        throw RangeError("discount outside SIMD float range");
+    if (!detail::finite(exponent) || exponent < -86.0 || exponent > 88.0)
+        throw std::invalid_argument("discount outside SIMD float range");
     return f(std::exp(exponent));
 }
 
@@ -412,6 +409,49 @@ struct CompletedMoments {
 // branch survives in the generated code.
 // ---------------------------------------------------------------------------
 namespace detail_simd {
+// With no diffusion there is one known trajectory. Preserve double-precision
+// trigger comparisons and stop as soon as the whole sheet has terminated.
+inline std::vector<QuoteResult> deterministic_phoenix(const Market& market,
+                                                       std::vector<PhoenixTerms> terms) {
+    std::vector<Phoenix> products;
+    products.reserve(terms.size());
+    for (auto& t : terms) products.emplace_back(std::move(t));
+    const auto& times = products.front().observation_times();
+    std::array<double, 2> spots{market.spots[0], market.spots[1]};
+    std::vector<QuoteResult> quotes(products.size());
+    std::vector<bool> done(products.size());
+    std::size_t remaining = products.size();
+    double previous = 0;
+    for (std::size_t k = 0; k < times.size() && remaining; ++k) {
+        const double dt = times[k] - previous;
+        previous = times[k];
+        for (std::size_t a = 0; a < spots.size(); ++a) {
+            spots[a] *= std::exp((market.rate - market.dividend_yields[a]) * dt);
+            if (!detail::finite(spots[a]) || spots[a] <= 0)
+                throw std::overflow_error("deterministic Phoenix spot out of range");
+        }
+        const double df = std::exp(-market.rate * products.front().terms().payment_times[k]);
+        if (!detail::finite(df) || df <= 0)
+            throw std::overflow_error("deterministic Phoenix discount out of range");
+        for (std::size_t q = 0; q < products.size(); ++q) {
+            if (done[q]) continue;
+            const auto flow = products[q].observe(k, spots);
+            quotes[q].mean += flow.amount * df;
+            if (!detail::finite(quotes[q].mean))
+                throw std::overflow_error("deterministic Phoenix cashflow out of range");
+            if (flow.terminated) {
+                done[q] = true;
+                --remaining;
+            }
+        }
+    }
+    for (auto& quote : quotes) {
+        quote.engine = EngineUsed::Deterministic;
+        quote.difference = quote.mean - quotes.front().mean;
+    }
+    return quotes;
+}
+
 template<bool Extended, bool Indexed = false>
 inline std::vector<QuoteResult> price_phoenix_impl(const Market& market,
                                               std::vector<PhoenixTerms> terms,
@@ -422,24 +462,21 @@ inline std::vector<QuoteResult> price_phoenix_impl(const Market& market,
     if (terms.empty()) throw std::invalid_argument("no products");
     if (paths < 2) throw std::invalid_argument("at least two paths required");
     if (workers < 0) throw std::invalid_argument("workers must be nonnegative");
-    if (market.spots.size() != 2) throw std::invalid_argument("simd prototype requires two assets");
-    for (const auto& t : terms) { (void)Phoenix(t); if (t.reference_spots.size() != 2) throw std::invalid_argument("simd prototype requires two references"); }
+    if (market.spots.size() != 2) throw std::invalid_argument("SIMD pricing requires two assets");
+    for (const auto& t : terms) { (void)Phoenix(t); if (t.reference_spots.size() != 2) throw std::invalid_argument("SIMD pricing requires two references"); }
 
     const auto& obs = terms[0].observation_times;
     const auto& pay = terms[0].payment_times;
     for (std::size_t q = 1; q < terms.size(); ++q)
         if (terms[q].observation_times != obs || terms[q].payment_times != pay)
-            throw std::invalid_argument("simd prototype requires a shared schedule");
+            throw std::invalid_argument("SIMD pricing requires a shared schedule");
 
     std::optional<::sobol::PathNet> net;
     if constexpr (Indexed) net.emplace(make_net(paths, obs.size(), seed, mode, workers));
     const PathPlan plan(obs, method);
     const auto L = detail::factor(market);         // validated double Cholesky
-    if (market.volatilities[0] == 0 && market.volatilities[1] == 0) {
-        std::vector<Phoenix> products;
-        for (const auto& t : terms) products.emplace_back(t);
-        return structured::scalar::price(market, std::move(products), 2, seed, 1);
-    }
+    if (market.volatilities[0] == 0 && market.volatilities[1] == 0)
+        return deterministic_phoenix(market, std::move(terms));
     const float l00 = detail_simd::f(L[0][0]);
     const float l10 = detail_simd::f(L[1][0]);
     const float l11 = detail_simd::f(L[1][1]);
@@ -597,12 +634,12 @@ inline std::vector<QuoteResult> price_phoenix_impl(const Market& market,
     }
     for (std::size_t g = 0; g < groups; ++g) {
         if (errors[g]) std::rethrow_exception(errors[g]);
-        if (invalid[g]) throw detail_simd::EvolutionRangeError("SIMD evolution or payoff outside float range");
+        if (invalid[g]) throw std::overflow_error("SIMD evolution or payoff outside float range");
     }
     auto result = detail_simd::reduce_groups(gv, gd, Q);
     for (const auto& q : result)
-        if (!detail::engine_finite(q.mean) || !detail::engine_finite(q.std_error) ||
-            !detail::engine_finite(q.difference) || !detail::engine_finite(q.difference_std_error))
+        if (!detail::finite(q.mean) || !detail::finite(q.std_error) ||
+            !detail::finite(q.difference) || !detail::finite(q.difference_std_error))
             throw std::overflow_error("quote statistics overflow");
     return result;
 }
@@ -626,12 +663,12 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
     if (terms.empty()) throw std::invalid_argument("no products");
     if (paths < 2) throw std::invalid_argument("at least two paths required");
     if (workers < 0) throw std::invalid_argument("workers must be nonnegative");
-    if (market.spots.size() != 2) throw std::invalid_argument("simd prototype requires two assets");
+    if (market.spots.size() != 2) throw std::invalid_argument("SIMD pricing requires two assets");
     for (const auto& t : terms) {
         (void)Phoenix(t);
-        if (t.reference_spots.size() != 2) throw std::invalid_argument("simd prototype requires two references");
+        if (t.reference_spots.size() != 2) throw std::invalid_argument("SIMD pricing requires two references");
         if (t.observation_times != terms[0].observation_times || t.payment_times != terms[0].payment_times)
-            throw std::invalid_argument("simd prototype requires a shared schedule");
+            throw std::invalid_argument("SIMD pricing requires a shared schedule");
     }
     const auto L = detail::factor(market);
     if (market.volatilities[0] == 0 || market.volatilities[1] == 0)
@@ -695,7 +732,7 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
                 const auto [n0, n1] = rng.next_normal_pair();
                 if (!detail_simd::evolve(s0, s1, n0, n1, valid,
                         l00, l10, l11, drift0[k], drift1[k], diff0[k], diff1[k]))
-                    throw detail_simd::EvolutionRangeError("SIMD evolution or payoff outside float range");
+                    throw std::overflow_error("SIMD evolution or payoff outside float range");
                 state[0] = s0; state[1] = s1;
                 MaskV all_done(true);
                 for (std::size_t q = 0; q < Q; ++q) {
@@ -706,7 +743,7 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
                     const MaskV active = done_value == FloatV(0);
                     FloatV ratio0 = s0 * FloatV(d.ref0), ratio1 = s1 * FloatV(d.ref1);
                     if (detail_simd::invalid_positive(ratio0, valid) || detail_simd::invalid_positive(ratio1, valid))
-                        throw detail_simd::EvolutionRangeError("SIMD evolution or payoff outside float range");
+                        throw std::overflow_error("SIMD evolution or payoff outside float range");
                     FloatV worst = stdx::min(ratio0, ratio1);
                     MaskV done = !active;
                     if (!detail_simd::phoenix_cashflow<Extended>(worst, worst >= FloatV(d.cb[k]),
@@ -714,7 +751,7 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
                             terms[q].memory, terms[q].autocall_barriers[k] > 0, k+1 == S,
                             d.notional, d.cr[k], df[k], valid, Extended ? &extensions[q] : nullptr, k, pv, accrued, done) ||
                         detail_simd::invalid_finite(pv, valid))
-                        throw detail_simd::EvolutionRangeError("SIMD evolution or payoff outside float range");
+                        throw std::overflow_error("SIMD evolution or payoff outside float range");
                     all_done = all_done && done;
                     state[2+3*q] = pv; state[3+3*q] = accrued;
                     state[4+3*q] = select(done, FloatV(1), FloatV(0));
@@ -748,8 +785,8 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
     for (auto& error : errors) if (error) std::rethrow_exception(error);
     auto result = detail_simd::reduce_groups(gv, gd, Q);
     for (const auto& q : result)
-        if (!detail::engine_finite(q.mean) || !detail::engine_finite(q.std_error) ||
-            !detail::engine_finite(q.difference) || !detail::engine_finite(q.difference_std_error))
+        if (!detail::finite(q.mean) || !detail::finite(q.std_error) ||
+            !detail::finite(q.difference) || !detail::finite(q.difference_std_error))
             throw std::overflow_error("quote statistics overflow");
     return result;
 }
@@ -776,14 +813,14 @@ inline std::vector<QuoteResult> price_rainbow_impl(const Market& market,
     if (terms.empty()) throw std::invalid_argument("no products");
     if (paths < 2) throw std::invalid_argument("at least two paths required");
     if (workers < 0) throw std::invalid_argument("workers must be nonnegative");
-    if (market.spots.size() != 2) throw std::invalid_argument("simd prototype requires two assets");
-    for (const auto& t : terms) { (void)Rainbow(t); if (t.reference_spots.size() != 2) throw std::invalid_argument("simd prototype requires two references"); }
+    if (market.spots.size() != 2) throw std::invalid_argument("SIMD pricing requires two assets");
+    for (const auto& t : terms) { (void)Rainbow(t); if (t.reference_spots.size() != 2) throw std::invalid_argument("SIMD pricing requires two references"); }
 
     const double maturity = terms[0].maturity;
     const double payment  = terms[0].payment_time;
     for (std::size_t q = 1; q < terms.size(); ++q)
         if (terms[q].maturity != maturity || terms[q].payment_time != payment)
-            throw std::invalid_argument("simd prototype requires a shared maturity and payment time");
+            throw std::invalid_argument("SIMD pricing requires a shared maturity and payment time");
 
     std::optional<::sobol::PathNet> net;
     if constexpr (Indexed) net.emplace(make_net(paths, 1, seed, mode, workers));
@@ -872,12 +909,12 @@ inline std::vector<QuoteResult> price_rainbow_impl(const Market& market,
     }
     for (std::size_t g = 0; g < groups; ++g) {
         if (errors[g]) std::rethrow_exception(errors[g]);
-        if (invalid[g]) throw detail_simd::EvolutionRangeError("SIMD evolution or payoff outside float range");
+        if (invalid[g]) throw std::overflow_error("SIMD evolution or payoff outside float range");
     }
     auto result = detail_simd::reduce_groups(gv, gd, Q);
     for (const auto& q : result)
-        if (!detail::engine_finite(q.mean) || !detail::engine_finite(q.std_error) ||
-            !detail::engine_finite(q.difference) || !detail::engine_finite(q.difference_std_error))
+        if (!detail::finite(q.mean) || !detail::finite(q.std_error) ||
+            !detail::finite(q.difference) || !detail::finite(q.difference_std_error))
             throw std::overflow_error("quote statistics overflow");
     return result;
 }

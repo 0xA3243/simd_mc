@@ -16,11 +16,17 @@ DatedPhoenixTerms terms{
 PhoenixFixings fixings{{date(2025, 1, 2), {75}}};
 Market market{.spots = {90}, .volatilities = {.2}, .dividend_yields = {0},
               .correlation = {{1}}, .rate = .04};
-auto quote = price_phoenix_lifecycle(terms, date(2025, 6, 2), fixings, market, 100000);
+auto quote = scalar::price_phoenix_lifecycle(terms, date(2025, 6, 2), fixings, market, 100000);
 ```
 
 The valuation is end of day: observations on or before the valuation date require a fixing, while payments on or before that date are settled and excluded. Observed cashflows with later payment dates are known unpaid amounts, discounted at the market's constant rate and included in both `known_unpaid_pv` and `value`. Unobserved cashflows are simulated and included in `value`; `std_error` covers this stochastic leg only. Historical observations use the same Phoenix payoff rules as future observations, including memory coupons. After a historical autocall or maturity, later fixings are ignored and the stochastic leg is zero. Fixings are keyed by observation date and contain one spot per reference asset; missing or invalid required fixings are rejected.
 
 This interface does not build schedules, adjust holidays, infer fixings, model credit or funding, or account for intraday settlement. It retains the limitations of the structured GBM engine described in [structured product pricing](structured_products.md).
 
-For a two-asset contract, `price_phoenix_lifecycle` automatically uses the SIMD engine when supported. Use `scalar::price_phoenix_lifecycle` for the double-precision reference path, or `simd::price_phoenix_lifecycle` to request SIMD explicitly. The default falls back to scalar for unsupported SIMD precision or range; invalid inputs remain errors. Historical fixings and known unpaid cashflows are replayed and valued in double precision using the same end-of-day rules as the scalar interface. For the future leg, the SIMD engine uses single-precision paths and a different random stream, so compare stochastic results statistically rather than expecting identical prices for a shared seed. Results are deterministic across worker counts. The SIMD engine falls back to scalar simulation if both assets have zero volatility; otherwise its float-range restrictions apply to the future leg. Known-only valuations remain deterministic.
+`price_phoenix_lifecycle` and `simd::price_phoenix_lifecycle` are the same
+two-asset API. They propagate range errors. Select `scalar::price_phoenix_lifecycle`
+for the double-precision reference stream or for other asset counts, as in the
+single-asset example above. Both APIs replay historical fixings and discount
+known unpaid cashflows in double precision. Two zero volatilities give a single
+known future trajectory. Otherwise the SIMD engine uses single-precision
+paths and a different random stream from the reference engine.

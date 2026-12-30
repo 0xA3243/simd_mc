@@ -6,7 +6,7 @@ its corresponding positive reference spot. Times are year fractions from time
 zero. Payment dates may follow observation dates, so discount each returned
 cashflow to its own payment time.
 
-For two-asset products sharing a schedule, the default pricing and risk APIs use SIMD where supported:
+The default pricing and risk APIs use SIMD for two-asset products sharing a schedule.
 
 ```cpp
 #include <simd_mc/simd_mc.hpp>
@@ -26,7 +26,17 @@ int main() {
 }
 ```
 
-Use `scalar::price` and `scalar::spot_delta` for the double-precision reference engine, arbitrary asset counts, and custom products. The default also uses that engine for incompatible schedules, asset counts, or values outside the SIMD precision range. Invalid inputs are still rejected. The selected engine may change the result for a given seed.
+The defaults accept Phoenix and Rainbow products only. Incompatible dimensions,
+mismatched schedules and bumps that collapse in float precision throw
+`std::invalid_argument`. A range failure during simulation throws
+`std::overflow_error`. Neither exception triggers a second simulation.
+Use `scalar::price` or `scalar::spot_delta` explicitly for double precision,
+custom products or other asset counts.
+
+When both Phoenix volatilities are zero, the fixed and net APIs evaluate the
+known trajectory once in double precision. Quotes report
+`EngineUsed::Deterministic` with zero sampling error. The usual schedule,
+path count and net parameter checks still apply.
 
 `simd::price_phoenix` and `simd::price_rainbow` accept vectors of the respective
 terms; `simd::spot_delta` accepts either terms type. SIMD uses single-precision
@@ -151,7 +161,7 @@ int main() {
 
 The engine uses constant rates, dividend yields and volatilities and a constant
 correlation matrix under risk-neutral GBM. Products in one call must have the
-same C++ type and asset count, but may have different observation schedules.
+same C++ type and asset count. Only `scalar::price` accepts different schedules.
 Quote differences and their standard errors are paired against the first quote.
 A fixed seed and path count reproduce results across worker counts on the same
 build; cross-platform bitwise reproducibility is not promised.

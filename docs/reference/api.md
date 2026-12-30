@@ -35,6 +35,8 @@ Uses the exact analytic GBM vanilla price minus the simulated matching zero-reba
 knock-out. The result's standard error is the knock-out Monte Carlo standard
 error. Supports European calls and puts with single up/down barriers (including
 bridge barriers with matching model volatility) and discrete double barriers.
+With zero volatility a bridge knock-in checks the endpoints of the monotone
+GBM trajectory and returns the known value without issuing simulation steps.
 Rare knock-ins can suffer cancellation and sampling noise; compare the result
 with its standard error and increase paths as appropriate.
 

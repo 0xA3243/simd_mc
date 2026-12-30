@@ -103,6 +103,15 @@ int main() {
     auto first_call = phoenix_terms({0.9, 0.9, 0.9, 0.9});
     auto second_call = phoenix_terms({0, 0.9, 0.9, 0.9});
     auto never_call = phoenix_terms({0, 0, 0, 0});
+    const auto known = simd::price_phoenix_net(flat, {first_call, second_call, never_call}, 512);
+    const auto reference = scalar::price(flat, std::vector{Phoenix(first_call), Phoenix(second_call),
+                                                          Phoenix(never_call)}, 2);
+    for (std::size_t q = 0; q < known.size(); ++q) {
+        assert(known[q].engine == EngineUsed::Deterministic);
+        assert(std::abs(known[q].mean - reference[q].mean) < 1e-12);
+        assert(std::abs(known[q].difference - reference[q].difference) < 1e-12);
+        assert(known[q].std_error == 0 && known[q].difference_std_error == 0);
+    }
     Market almost_flat = flat;
     almost_flat.volatilities = {1e-8, 1e-8};
     for (std::size_t count : {std::size_t(2), simd::W + 1, std::size_t(513)}) {
@@ -246,6 +255,10 @@ int main() {
     try { (void)simd::price_phoenix(volatile_market, {early_terms, live_terms}, simd::W + 1, 42, 1); }
     catch (const std::overflow_error&) { live_range_error = true; }
     assert(live_range_error);
+    try {
+        price(volatile_market, std::vector{Phoenix(early_terms), Phoenix(live_terms)}, 513, 42, 2);
+        assert(false);
+    } catch (const std::overflow_error&) {}
 
     // A downside payment of at most half the smallest normal float must
     // trigger the range error before fast-math can flush the principal to zero.
