@@ -1,5 +1,7 @@
 # Current structured pricing comparison
 
+> Historical results include the retired scalar implementation. The current C++ harness runs SIMD pricing only.
+
 Measured 2026-12-04 on a virtualized Intel Core i5-13420H under WSL, pinned
 to logical CPU 0, with one pricing worker. The native harness uses GCC 13.3.0,
 `-O3 -mavx2 -mfma -ffast-math -fopenmp`; QuantLib is the 1.44 Python wheel

@@ -33,8 +33,9 @@ Prose release notes. The numerical results behind each change live in
 
 - **Breaking change.** Default structured pricing, delta and lifecycle calls
   require two-asset built-ins, matching schedules and representable inputs.
-  They propagate errors without retrying. Use `structured::scalar` explicitly
-  for custom products, other dimensions or the reference stream. Fixed and
+  They propagate errors without retrying. The scalar pricing engine and its
+  price, delta and lifecycle APIs have been removed. Custom structured products
+  and heterogeneous schedules are no longer supported. Fixed and
   net Phoenix quotes with two deterministic legs report `EngineUsed::Deterministic`.
 - Pricing builds require OpenMP. Native compaction supports SSE2, AVX2 and
   AVX-512F. Unsupported SIMD widths fail at compile time.

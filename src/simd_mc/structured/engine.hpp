@@ -10,7 +10,7 @@ template<class Product>
 concept SimdProduct = std::same_as<Product, Phoenix> || std::same_as<Product, Rainbow>;
 
 // Keep the product-based API on the same validation and execution path as
-// the terms-based SIMD APIs. General products must opt into scalar::price.
+// the terms-based SIMD APIs.
 template<SimdProduct Product>
 std::vector<QuoteResult> price(const Market& market, const std::vector<Product>& products,
                                std::size_t paths, std::uint64_t seed = 42, int workers = 0) {

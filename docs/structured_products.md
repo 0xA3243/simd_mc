@@ -30,8 +30,7 @@ The defaults accept Phoenix and Rainbow products only. Incompatible dimensions,
 mismatched schedules and bumps that collapse in float precision throw
 `std::invalid_argument`. A range failure during simulation throws
 `std::overflow_error`. Neither exception triggers a second simulation.
-Use `scalar::price` or `scalar::spot_delta` explicitly for double precision,
-custom products or other asset counts.
+Custom product types fail the pricing constraints at compile time.
 
 When both Phoenix volatilities are zero, the fixed and net APIs evaluate the
 known trajectory once in double precision. Quotes report
@@ -40,9 +39,8 @@ path count and net parameter checks still apply.
 
 `simd::price_phoenix` and `simd::price_rainbow` accept vectors of the respective
 terms; `simd::spot_delta` accepts either terms type. SIMD uses single-precision
-paths and digitally shifted Sobol draws, while the general scalar API uses double
-precision and a different stream. SIMD results are deterministic across worker
-counts but need not match scalar results for the same seed. SIMD prices require
+paths and digitally shifted Sobol draws. SIMD results are deterministic across worker
+counts on the same build. SIMD prices require
 two assets and a shared schedule, and reject inputs and results outside their
 supported float range.
 
@@ -108,8 +106,7 @@ Compact pricing requires exactly two GBM assets with strictly positive
 volatilities and shared observation and payment grids. A path is retired once
 all its quotes terminate. Paired spot delta and lifecycle pricing use the fixed
 route. Lifecycle adapters trim scheduled terms as historical observations are
-replayed. Scalar Phoenix pricing supports worst-of baskets with one or more
-assets. Weighted or best-of baskets require additional modeling. Daily or continuous protection monitoring, distinct coupon and call
+replayed. Weighted or best-of baskets require additional modeling. Daily or continuous protection monitoring, distinct coupon and call
 fixings or settlement dates, terminal averaging or upside participation, and issuer
 credit or discretionary features require additional modeling.
 
@@ -161,7 +158,7 @@ int main() {
 
 The engine uses constant rates, dividend yields and volatilities and a constant
 correlation matrix under risk-neutral GBM. Products in one call must have the
-same C++ type and asset count. Only `scalar::price` accepts different schedules.
+same C++ type, two assets and matching schedules.
 Quote differences and their standard errors are paired against the first quote.
 A fixed seed and path count reproduce results across worker counts on the same
 build; cross-platform bitwise reproducibility is not promised.
@@ -169,7 +166,7 @@ build; cross-platform bitwise reproducibility is not promised.
 
 For a central finite-difference spot delta, call
 `simd::spot_delta(market, terms, asset_index, relative_bump, paths, seed, workers)`
-or `spot_delta(market, product, asset_index, relative_bump, paths, seed, workers)`. Use `scalar::spot_delta` to select the scalar reference explicitly.
+or `spot_delta(market, product, asset_index, relative_bump, paths, seed, workers)`.
 The result contains `delta` and its paired Monte Carlo `std_error`, in price
 units per unit of the selected initial spot. The bump must be finite and
 strictly between zero and one, and large enough to produce distinct positive

@@ -15,7 +15,7 @@ With the structured working-tree changes, the same Callgrind workloads counted 1
 
 The barrier totals describe different products and are not a speedup comparison. For structured products the explicitly named aligned allocation, alignment and free symbols account for approximately 1.3% of rainbow and 1.0% of Phoenix instructions, excluding unidentified libc internals and inline allocation bookkeeping. The outlined OpenMP worker contains most instructions; this does not imply scheduling overhead. A single-worker run does not isolate scheduler costs.
 
-The structured SIMD loop uses masks for lane validation and packed doubles for per-lane moments. The final cross-group merge, curve and schedule setup, and historical fixing replay run outside the path loop. The general double-precision engine also covers custom products and heterogeneous schedules. The barrier profiles here predate packed terminal payoffs in `price_batch` and the SSE2 numeric compaction shuffles. [Current structured dispatch and numeric scope](vectorised-structured.md)
+The structured SIMD loop uses masks for lane validation and packed doubles for per-lane moments. The final cross-group merge, curve and schedule setup, and historical fixing replay run outside the path loop. The general double-precision engine used for historical comparisons has been removed. The barrier profiles here predate packed terminal payoffs in `price_batch` and the SSE2 numeric compaction shuffles. [Current structured dispatch and numeric scope](vectorised-structured.md)
 
 ## Reproduction
 

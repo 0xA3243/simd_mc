@@ -29,25 +29,6 @@ inline double act365(std::chrono::sys_days from, std::chrono::sys_days to) {
     return static_cast<double>((static_cast<long double>(to.time_since_epoch().count()) -
                                 static_cast<long double>(from.time_since_epoch().count())) / 365.0L);
 }
-class SeasonedPhoenix {
-public:
-    SeasonedPhoenix(Phoenix baseline, std::size_t offset, std::vector<double> times,
-                    std::vector<double> payments)
-        : baseline_(std::move(baseline)), current_(baseline_), offset_(offset),
-          times_(std::move(times)), payments_(std::move(payments)) {}
-    std::size_t asset_count() const { return baseline_.asset_count(); }
-    const std::vector<double>& observation_times() const { return times_; }
-    void reset() { current_ = baseline_; }
-    Cashflow observe(std::size_t i, std::span<const double> spots) {
-        auto flow = current_.observe(offset_ + i, spots);
-        flow.payment_time = payments_.at(i);
-        return flow;
-    }
-private:
-    Phoenix baseline_, current_;
-    std::size_t offset_;
-    std::vector<double> times_, payments_;
-};
 struct LifecycleSetup {
     Phoenix replay;
     PhoenixLifecycleQuote result;
@@ -101,27 +82,6 @@ inline LifecycleSetup prepare_phoenix_lifecycle(
 }
 } // namespace detail
 
-namespace scalar {
-inline PhoenixLifecycleQuote price_phoenix_lifecycle(
-        DatedPhoenixTerms dated, std::chrono::sys_days valuation_date,
-        const PhoenixFixings& fixings, const Market& market, std::size_t paths,
-        std::uint64_t seed = 42, int workers = 0) {
-    auto setup = detail::prepare_phoenix_lifecycle(
-        std::move(dated), valuation_date, fixings, market, paths, workers);
-    auto& result = setup.result;
-    if (!result.terminated) {
-        auto quote = scalar::price(market, std::vector{detail::SeasonedPhoenix(
-            std::move(setup.replay), setup.next, std::move(setup.times),
-            std::move(setup.payments))}, paths, seed, workers).front();
-        result.value += quote.mean;
-        result.std_error = quote.std_error;
-        detail::require(detail::finite(result.value), "lifecycle value overflow");
-    }
-    return result;
-}
-
-} // namespace scalar
-
 namespace simd {
 inline PhoenixLifecycleQuote price_phoenix_lifecycle(
         DatedPhoenixTerms dated, std::chrono::sys_days valuation_date,
@@ -129,7 +89,6 @@ inline PhoenixLifecycleQuote price_phoenix_lifecycle(
         std::uint64_t seed = 42, int workers = 0) {
     auto setup = detail::prepare_phoenix_lifecycle(
         std::move(dated), valuation_date, fixings, market, paths, workers);
-    detail::require(setup.replay.asset_count() == 2, "SIMD pricing requires two assets");
     auto& result = setup.result;
     if (!result.terminated) {
         auto terms = setup.replay.terms();

@@ -9,8 +9,7 @@
 **Monte Carlo pricing for barrier options and structured products in C++23.**
 The barrier API uses stream-compacting `std::experimental::simd`. Structured
 pricing requires two assets and a shared schedule. Unsupported requests fail
-without switching engines. Call `structured::scalar::price` explicitly for the
-general double-precision engine.
+without switching engines.
 This header-only library uses the [Sobol CMake package](https://github.com/bsandham/sobol#install-and-consume).
 OpenMP is required, including for single-worker builds.
 
@@ -109,7 +108,7 @@ Phoenix notes and best/worst rainbow options on shared paths. It reports quote
 standard errors and paired differences to the first quote; observation and
 payment times are distinct. See the [contract details and usage example](docs/structured_products.md).
 
-For eight compatible sheets, shared paths reduced median single-worker CPU latency
+In a historical scalar benchmark of eight compatible sheets, shared paths reduced median single-worker CPU latency
 from 86.48 to 31.28 ms for rainbow options and from 229.82 to 78.30 ms for
 Phoenix notes in one local measurement. Paired standard errors quantify sampling
 uncertainty in quote differences. See [structured benchmarks](docs/explanation/structured-benchmarks.md)
@@ -120,10 +119,9 @@ shared schedule. A Phoenix with two zero volatilities has one known path and
 reports `EngineUsed::Deterministic` with zero sampling error. `structured::simd` provides the explicit SIMD entry
 points. The opt-in `structured::simd::price_phoenix_compact` packs surviving
 paths between observations, removing a path once all its quotes have terminated;
-it uses a different random stream. `structured::scalar` provides the double-precision reference and
-supports other asset counts and heterogeneous schedules. Numerical checks
+it uses a different random stream. Numerical checks
 include a two-asset best-of call against the Stulz formula and Phoenix cases
-against deterministic and scalar references; they do not validate every contract
+against known cashflows and saved double-precision estimates; they do not validate every contract
 or model. See [vectorised structured pricing](docs/explanation/vectorised-structured.md)
 and the [current comparison](docs/explanation/current-comparison.md) for scope,
 measurements and caveats.

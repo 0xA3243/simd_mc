@@ -1,30 +1,13 @@
 #pragma once
-/// simd_mc/structured/engine_simd.hpp
-///
-/// Vectorised pricing for the structured products of engine.hpp. Whereas the
-/// scalar engine evolves one path at a time with double precision, this
-/// prototype evolves FloatV = std::experimental::native_simd<float> lanes at
-/// once — one SIMD lane per path — using the same hand-rolled kernels the
-/// barrier engine uses (simd_exp in core/simd_compat.hpp and the shifted Sobol
-/// draws in rng/sobol.hpp).
-///
-/// Nesting: SIMD across paths within a worker, OpenMP across groups of paths.
-/// A group accumulates its blocks sequentially, so the reduction tree is
-/// determined by the path index alone and a fixed seed and path count give
-/// bit-identical results for any worker count — the same guarantee the scalar
-/// engine makes.
-///
-/// Scope and differences from engine_scalar.hpp:
-///   * two assets only (the benchmark and documentation case);
-///   * all products in one call must share one observation/payment schedule
-///     (the scalar engine permits heterogeneous schedules via a union grid);
-///   * single-precision path evolution, double SIMD moments, long-double group merge;
-///   * seeded, digitally shifted Sobol draws. Compare results with the scalar
-///     engine statistically.
+/// Two-asset structured pricing on shared observation and payment schedules.
+/// Each SIMD lane evolves one path. Groups accumulate in path order, so worker
+/// scheduling cannot change the reduction tree or the seeded results.
 
 #include "products.hpp"
 #include "path_construction.hpp"
-#include "engine_scalar.hpp"
+#include "market.hpp"
+#include <exception>
+#include <limits>
 #include "../core/simd_compat.hpp"
 #include "../core/block_termination.hpp"
 #include "../core/vector_moments.hpp"
@@ -40,6 +23,51 @@
 #include <stdexcept>
 #include <vector>
 #include "../core/openmp.hpp"
+
+namespace simd_mc::structured {
+namespace detail {
+
+inline std::uint64_t mix(std::uint64_t x) {
+    x += 0x9e3779b97f4a7c15ULL;
+    x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+    return x ^ (x >> 31);
+}
+
+struct Moments {
+    std::size_t n = 0;
+    long double mean = 0;
+    long double m2 = 0;
+
+    void add(long double x) {
+        ++n;
+        const long double delta = x - mean;
+        mean += delta / static_cast<long double>(n);
+        m2 += delta * (x - mean);
+    }
+
+    void merge(const Moments& other) {
+        if (!other.n) return;
+        if (!n) {
+            *this = other;
+            return;
+        }
+        const long double delta = other.mean - mean;
+        const auto total = n + other.n;
+        m2 += other.m2 + delta * delta * static_cast<long double>(n) *
+              static_cast<long double>(other.n) / static_cast<long double>(total);
+        mean += delta * static_cast<long double>(other.n) / static_cast<long double>(total);
+        n = total;
+    }
+
+    double standard_error() const {
+        if (n < 2) return 0.0;
+        return static_cast<double>(std::sqrt(std::max(0.0L, m2) /
+            (static_cast<long double>(n - 1) * static_cast<long double>(n))));
+    }
+};
+} // namespace detail
+} // namespace simd_mc::structured
 
 namespace simd_mc::structured::simd {
 
@@ -105,14 +133,14 @@ inline float discount(double exponent) {
     return f(std::exp(exponent));
 }
 
-// Long-double Chan merge, matching engine.hpp.
+// Long-double Chan merge.
 using Moments = simd_mc::structured::detail::Moments;
 
 // The OpenMP parallel unit is a group of paths, not a single register's worth.
 // Within a group the blocks are accumulated in index order, so the reduction
 // tree depends only on the path index — never on how many workers ran. That is
 // what keeps results bit-identical across worker counts, and it bounds the
-// accumulator memory the same way the scalar engine's 256-path blocks do.
+// accumulator memory to one set of moments per group.
 inline constexpr std::size_t group_paths = 256;
 
 inline std::size_t group_count(std::size_t paths) {
@@ -477,9 +505,9 @@ inline std::vector<QuoteResult> price_phoenix_impl(const Market& market,
     const auto L = detail::factor(market);         // validated double Cholesky
     if (market.volatilities[0] == 0 && market.volatilities[1] == 0)
         return deterministic_phoenix(market, std::move(terms));
-    const float l00 = detail_simd::f(L[0][0]);
-    const float l10 = detail_simd::f(L[1][0]);
-    const float l11 = detail_simd::f(L[1][1]);
+    const float l00 = detail_simd::f(L.l00);
+    const float l10 = detail_simd::f(L.l10);
+    const float l11 = detail_simd::f(L.l11);
 
     const std::size_t S = obs.size();
     const double v0 = market.volatilities[0], v1 = market.volatilities[1];
@@ -673,7 +701,7 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
     const auto L = detail::factor(market);
     if (market.volatilities[0] == 0 || market.volatilities[1] == 0)
         throw std::invalid_argument("compact Phoenix requires two positive volatilities");
-    const float l00 = detail_simd::f(L[0][0]), l10 = detail_simd::f(L[1][0]), l11 = detail_simd::f(L[1][1]);
+    const float l00 = detail_simd::f(L.l00), l10 = detail_simd::f(L.l10), l11 = detail_simd::f(L.l11);
     const float spot0 = detail_simd::f(market.spots[0]), spot1 = detail_simd::f(market.spots[1]);
     const std::size_t S = terms[0].observation_times.size(), Q = terms.size();
     std::vector<float> drift0(S), drift1(S), diff0(S), diff1(S), df(S);
@@ -825,9 +853,9 @@ inline std::vector<QuoteResult> price_rainbow_impl(const Market& market,
     std::optional<::sobol::PathNet> net;
     if constexpr (Indexed) net.emplace(make_net(paths, 1, seed, mode, workers));
     const auto L = detail::factor(market);
-    const float l00 = detail_simd::f(L[0][0]);
-    const float l10 = detail_simd::f(L[1][0]);
-    const float l11 = detail_simd::f(L[1][1]);
+    const float l00 = detail_simd::f(L.l00);
+    const float l10 = detail_simd::f(L.l10);
+    const float l11 = detail_simd::f(L.l11);
 
     const double v0 = market.volatilities[0], v1 = market.volatilities[1];
     const float drift0 = detail_simd::f((market.rate - market.dividend_yields[0] - 0.5 * v0 * v0) * maturity);

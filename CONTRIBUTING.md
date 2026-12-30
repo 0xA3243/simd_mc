@@ -78,11 +78,10 @@ each supported width:
 | 8 floats | AVX2 | packed XOR on YMM |
 | 16 floats | AVX-512 | packed XOR on ZMM |
 
-Two exceptions, both narrow: scalar code is allowed where it *is* the
-specification (the double-precision reference engine in
-`src/simd_mc/structured/engine_scalar.hpp`, which exists to validate the fast path and to
-price what the vectorised path does not cover), and where it runs once at setup
-rather than per path or per step.
+Scalar arithmetic is still appropriate for setup, reductions and known
+cashflows, including deterministic Phoenix valuation. Keep stochastic
+structured pricing on SIMD paths. Use closed forms and fixed reference
+estimates in tests.
 
 Note that `-fsyntax-only` does **not** catch an intrinsic used above its ISA
 baseline — that failure comes from `always_inline` during code generation. Use

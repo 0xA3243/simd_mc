@@ -1,5 +1,7 @@
 # Structured-product benchmark
 
+> Historical results include the retired scalar implementation. The current C++ harness runs SIMD pricing only.
+
 These are local measurements, not a performance guarantee. They cover two-asset
 GBM with spots and references 100, volatilities 20%, zero dividends, correlation
 0.5 and continuously compounded rate 5%. Each run uses 100,000 paths, seed 42,

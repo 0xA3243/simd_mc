@@ -8,11 +8,9 @@
 
 using namespace simd_mc::structured;
 
-// The vectorised engine (simd::price_phoenix / simd::price_rainbow) is checked
-// against the same references as the scalar engine: the Stulz closed form for
-// the two-asset best-of call, a hand-computed zero-volatility cashflow, and
-// cross-engine agreement for Phoenix. All seeds are fixed, so every bound below
-// is deterministic on a given build, not a sampling gamble.
+// Reference estimates from the double-precision implementation at f2cee80.
+// The same seed and path count drive each comparison, with independent streams.
+struct Estimate { double mean, std_error; };
 
 static PhoenixTerms phoenix_terms(std::vector<double> autocall) {
     return PhoenixTerms{.reference_spots = {100, 100},
@@ -104,12 +102,13 @@ int main() {
     auto second_call = phoenix_terms({0, 0.9, 0.9, 0.9});
     auto never_call = phoenix_terms({0, 0, 0, 0});
     const auto known = simd::price_phoenix_net(flat, {first_call, second_call, never_call}, 512);
-    const auto reference = scalar::price(flat, std::vector{Phoenix(first_call), Phoenix(second_call),
-                                                          Phoenix(never_call)}, 2);
+    const auto df = [](double t) { return std::exp(-0.05 * t); };
+    const std::array reference{102 * df(.25), 2 * df(.25) + 102 * df(.5),
+        2 * (df(.25) + df(.5) + df(.75)) + 102 * df(1)};
     for (std::size_t q = 0; q < known.size(); ++q) {
         assert(known[q].engine == EngineUsed::Deterministic);
-        assert(std::abs(known[q].mean - reference[q].mean) < 1e-12);
-        assert(std::abs(known[q].difference - reference[q].difference) < 1e-12);
+        assert(std::abs(known[q].mean - reference[q]) < 1e-12);
+        assert(std::abs(known[q].difference - (reference[q] - reference[0])) < 1e-12);
         assert(known[q].std_error == 0 && known[q].difference_std_error == 0);
     }
     Market almost_flat = flat;
@@ -312,20 +311,27 @@ int main() {
     // paired differences are small relative to the per-quote error
     assert(r[7].difference_std_error < r[7].std_error);
 
-    // ---- Phoenix agrees with the scalar double engine ----------------------
-    std::vector<Phoenix> scalar_products;
+    // Eight autocall levels, 100,000 paths, seed 42.
+    constexpr Estimate baseline[] = {
+        {101.465448986747, 0.01160462708596888},
+        {101.5431235924524, 0.01168700659274236},
+        {101.6204634126954, 0.01175465788198741},
+        {101.6927332138089, 0.01179922573784309},
+        {101.763866917347, 0.01182109975537062},
+        {101.8310959232265, 0.01184399788252719},
+        {101.89467259584, 0.01185678309242128},
+        {101.9533007009816, 0.0118529342253918}
+    };
     std::vector<PhoenixTerms> simd_terms;
     for (int i = 0; i < 8; ++i) {
         auto t = phoenix_terms({1.0 + 0.01 * i, 1.0 + 0.01 * i, 1.0 + 0.01 * i, 1.0 + 0.01 * i});
-        scalar_products.emplace_back(t);
         simd_terms.push_back(t);
     }
-    auto scalar_quote = scalar::price(m, scalar_products, 100000, 42, 1);
     auto simd_quote = simd::price_phoenix(m, simd_terms, 100000, 42);
     for (int i = 0; i < 8; ++i) {
-        const double combined = std::sqrt(scalar_quote[i].std_error * scalar_quote[i].std_error +
+        const double combined = std::sqrt(baseline[i].std_error * baseline[i].std_error +
                                           simd_quote[i].std_error * simd_quote[i].std_error);
-        assert(std::abs(scalar_quote[i].mean - simd_quote[i].mean) < 5.0 * combined);
+        assert(std::abs(baseline[i].mean - simd_quote[i].mean) < 5.0 * combined);
     }
 
     // Every survivor mask must pack all numeric sidecars in the same order.
@@ -353,7 +359,7 @@ int main() {
     auto compact = simd::price_phoenix_compact(m, compact_terms, 100003, 42, 1);
     auto compact_parallel = simd::price_phoenix_compact(m, compact_terms, 100003, 42, 4);
     for (std::size_t i = 0; i < compact_terms.size(); ++i) {
-        const auto& reference = scalar_quote[i % simd_terms.size()];
+        const auto& reference = baseline[i % simd_terms.size()];
         const double combined = std::hypot(reference.std_error, compact[i].std_error);
         assert(std::abs(reference.mean - compact[i].mean) < 5 * combined);
         assert(compact[i].mean == compact_parallel[i].mean);
@@ -415,17 +421,21 @@ int main() {
     stochastic_buffer.autocall_barriers.assign(4, 0);
     const std::vector<PhoenixTerms> extended{stochastic_premium, stochastic_buffer, stochastic_premium,
                                               phoenix_terms({1.05, 1.05, 1.05, 1.05})};
-    std::vector<Phoenix> extended_scalar;
-    for (const auto& t : extended) extended_scalar.emplace_back(t);
-    const auto scalar_extended = scalar::price(m, extended_scalar, 100003, 42, 1);
+    // Extended terms, 100,003 paths, seed 42.
+    constexpr Estimate extended_reference[] = {
+        {97.1462613595388, 0.04678852543234185},
+        {95.32194675793224, 0.04182446668431892},
+        {97.1462613595388, 0.04678852543234185},
+        {101.8311058707181, 0.01184365690815923}
+    };
     const auto compact_extended = simd::price_phoenix_compact(m, extended, 100003, 42, 1);
     const auto compact_extended_parallel = simd::price_phoenix_compact(m, extended, 100003, 42, 4);
     const auto fixed_extended = simd::price_phoenix(m, extended, 100003, 42, 2);
     for (std::size_t i = 0; i < extended.size(); ++i) {
-        const double compact_error = std::hypot(scalar_extended[i].std_error, compact_extended[i].std_error);
-        const double fixed_error = std::hypot(scalar_extended[i].std_error, fixed_extended[i].std_error);
-        assert(std::abs(scalar_extended[i].mean - compact_extended[i].mean) < 5 * compact_error);
-        assert(std::abs(scalar_extended[i].mean - fixed_extended[i].mean) < 5 * fixed_error);
+        const double compact_error = std::hypot(extended_reference[i].std_error, compact_extended[i].std_error);
+        const double fixed_error = std::hypot(extended_reference[i].std_error, fixed_extended[i].std_error);
+        assert(std::abs(extended_reference[i].mean - compact_extended[i].mean) < 5 * compact_error);
+        assert(std::abs(extended_reference[i].mean - fixed_extended[i].mean) < 5 * fixed_error);
         assert(compact_extended[i].mean == compact_extended_parallel[i].mean);
         assert(compact_extended[i].std_error == compact_extended_parallel[i].std_error);
         assert(compact_extended[i].difference == compact_extended_parallel[i].difference);
@@ -595,8 +605,8 @@ int main() {
     threshold.coupon_barriers.assign(4, 1.000000001);
     Market still{{100, 100}, {0, 0.2}, {0, 0}, {{1, 0}, {0, 1}}, 0};
     auto accurate = simd::price_phoenix(still, std::vector{threshold}, 512, 42, 2);
-    auto scalar_threshold = price(still, std::vector{Phoenix(threshold)}, 512, 42, 2);
-    assert(accurate[0].mean == scalar_threshold[0].mean);
+    auto default_threshold = price(still, std::vector{Phoenix(threshold)}, 512, 42, 2);
+    assert(accurate[0].mean == default_threshold[0].mean);
     auto huge = m; huge.spots[0] = 1e100;
     bool overflow = false;
     try { (void)simd::price_rainbow(huge, std::vector{rt}, 2); } catch (const std::exception&) { overflow = true; }

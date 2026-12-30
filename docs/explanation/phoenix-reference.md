@@ -1,5 +1,7 @@
 # Independent Phoenix price check
 
+> Historical results include the retired scalar implementation. The current C++ harness runs SIMD pricing only.
+
 QuantLib 1.44 generates correlated two-asset GBM paths; a separate Python
 cashflow function evaluates the Phoenix. This is a Monte Carlo cross-check of
 the structured benchmark, not an ORE scripted-trade price or a latency comparison.

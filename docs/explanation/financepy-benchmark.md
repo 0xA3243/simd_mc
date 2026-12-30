@@ -1,5 +1,7 @@
 # FinancePy rainbow comparison
 
+> Historical results include the retired scalar implementation. The current C++ harness runs SIMD pricing only.
+
 This compares FinancePy 1.1.2's `EquityRainbowOption` against the C++ structured engine. Both price a European call on the maximum of two assets with spots 100, volatilities 20%, correlation 0.5, continuous rate 5%, zero dividends, maturity one year, and strikes 100–107. The payoff is `max(max(S1, S2) - K, 0)` discounted to today. Each Monte Carlo quote uses 100,000 terminal paths and seed 42. The random generators differ, so equal seeds do not imply equal paths.
 
 On an Intel Core i5-13420H, GCC 13.3.0, Python 3.12, NumPy 2.3.5 and Numba 0.62.1, with 30 timed repetitions (milliseconds):

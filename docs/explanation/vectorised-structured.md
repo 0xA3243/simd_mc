@@ -1,7 +1,6 @@
 # Vectorised structured pricing
 
-`engine_scalar.hpp` evolves one shared path at a time with double precision; it is the
-reference implementation. `engine_simd.hpp` is the fast path: `simd::price_phoenix`
+In `engine_simd.hpp`, `simd::price_phoenix`
 and `simd::price_rainbow` evolve `std::experimental::native_simd<float>` lanes —
 one SIMD lane per path — reusing the same hand-rolled `simd_exp` and digitally shifted Sobol draws as the
 barrier engine.
@@ -31,8 +30,7 @@ The path evolution, validation, payoff and per-lane statistics use SIMD:
 
 The Phoenix state machine (memory coupons, autocall, downside barrier) is
 expressed as masks, not branches: `active = !done` gates every cashflow, so a
-terminated lane contributes nothing, exactly as the scalar engine stops calling
-`observe()`.
+terminated lane contributes nothing further.
 
 Per-lane Welford moments use double-precision vectors. At the end of each
 256-path group, lane moments are reduced into a centered double-precision group moment; group
@@ -48,13 +46,12 @@ vectorised and assembly-verified:
 - all products in one call share one observation/payment schedule (rainbow
   additionally shares maturity and payment time);
 - `float` path evolution, double SIMD Welford and lane reduction, long-double group merge;
-- digitally shifted Sobol draws, deterministic for a fixed seed. The scalar
-  engine uses SplitMix64, so comparisons between the engines are statistical.
+- digitally shifted Sobol draws, deterministic for a fixed seed.
 
 ## Assembly evidence
 
 ```
-g++ -std=c++23 -O3 -march=native -ffast-math -S -Isrc -I"$CMAKE_PREFIX_PATH/include" examples/structured_simd.cpp -o /tmp/structured_simd.s
+g++ -std=c++23 -O3 -march=native -ffast-math -fopenmp -S -Isrc -I"$CMAKE_PREFIX_PATH/include" examples/structured_simd.cpp -o /tmp/structured_simd.s
 grep -c "call.*expf" /tmp/structured_simd.s    # 0
 grep -c "call.*logf" /tmp/structured_simd.s    # 0
 grep -c "call.*sinf" /tmp/structured_simd.s    # 0
@@ -71,18 +68,19 @@ CTest also compiles this engine for AVX-512.
 
 ## Numerical checks
 
-`test_structured_simd` (CTest `structured_simd`) pins the engine to the same
-references as the scalar path:
+`test_structured_simd` (CTest `structured_simd`) checks the following cases.
 
 - two-asset best-of call at strike 100 matches the Stulz closed form
   `15.518527745` within six standard errors (100,000 paths, seed 42);
 - zero-volatility Phoenix reproduces the hand-computed `(100 + 2) e^{-0.05·0.25}`
   autocall cashflow exactly (within float rounding);
-- eight Phoenix sheets agree with the scalar double engine within five combined
+- eight Phoenix sheets agree with the saved double-precision estimates from `f2cee80` within five combined
   standard errors;
 - repeated calls are bitwise deterministic.
 
-## Performance
+## Historical performance
+
+The scalar baseline below predates its removal. The current benchmark measures SIMD worker scaling.
 
 The ratios below describe the measured host and workload; performance varies by
 machine and configuration. See [how to benchmark](benchmarking.md) for the
@@ -114,8 +112,7 @@ ns/path (rainbow) and 700–760 ns/path (Phoenix) scalar, against 110–114 and
 Each product must have exactly two reference spots. SIMD setup rejects values
 outside the normal single-precision range, and detects unsupported exponential,
 evolution, ratio, and non-finite payoff results rather than silently returning a
-clamped or non-finite quote. `structured::price` propagates those errors. Call
-`structured::scalar::price` to select the double-precision engine.
+clamped or non-finite quote. `structured::price` propagates those errors.
 With two deterministic Phoenix assets, the fixed and net pricers evaluate the
 known cashflows once in double precision and report zero sampling error. When one leg is deterministic, setup evaluates its barrier decisions in
 double precision and the stochastic leg uses SIMD paths.
@@ -131,13 +128,10 @@ The group loop is OpenMP-parallel (`workers` argument, `0` = all cores). A group
 of 256 paths accumulates its blocks sequentially, and groups are merged in index
 order, so the reduction tree depends only on the path index — never on the
 worker count. Each block also draws from its own Sobol stream keyed on
-`(seed, block)`. The result is bit-identical for **any** worker count, the same
-guarantee the scalar engine makes; `test_structured_simd` asserts it at 1, 2 and
-4 workers.
+`(seed, block)`. `test_structured_simd` checks bit-identical results at 1, 2 and 4 workers.
 
 ## Not yet vectorised
 
-- More than two assets, and heterogeneous schedules (the scalar engine's union
-  grid) are out of scope by design.
+- Asset counts other than two and heterogeneous schedules are unsupported.
 - The cross-group merge uses scalar long-double Chan accumulation; SIMD lane
   moments are reduced within each group first.

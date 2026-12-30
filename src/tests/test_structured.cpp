@@ -7,20 +7,8 @@
 
 using namespace simd_mc::structured;
 
-// A stateful fixture makes two paths hand-computable, including a staggered grid.
-struct SequenceProduct {
-    std::vector<double> times;
-    std::vector<std::array<double, 2>> payments;
-    std::size_t path = 0;
-    std::size_t asset_count() const { return 1; }
-    const std::vector<double>& observation_times() const { return times; }
-    void reset() { ++path; }
-    Cashflow observe(std::size_t i, std::span<const double>) {
-        return {payments[i][(path - 1) % 2], times[i], i + 1 == times.size()};
-    }
-};
-
-static_assert(!SimdProduct<SequenceProduct>);
+struct CustomProduct {};
+static_assert(!SimdProduct<CustomProduct>);
 
 template<class F>
 void expect_invalid(F call) {
@@ -118,10 +106,10 @@ int main() {
         .dividend_yields = {0, 0}, .correlation = {{1, .5}, {.5, 1}}, .rate = .05};
     Rainbow r({.reference_spots = {100, 200}, .maturity = 1, .payment_time = 1.5,
                .strike = 1, .notional = 100});
-    auto deterministic = scalar::price(market, std::vector{r, r}, 1025, 77, 1);
+    auto deterministic = price(market, std::vector{r, r}, 1025, 77, 1);
     const double expected = 100 * (std::exp(.05) - 1) * std::exp(-.05 * 1.5);
-    assert(std::abs(deterministic[0].mean - expected) < 1e-10);
-    assert(deterministic[0].engine == EngineUsed::Scalar);
+    assert(std::abs(deterministic[0].mean - expected) < 1e-4);
+    assert(deterministic[0].engine == EngineUsed::Simd && deterministic[0].std_error == 0);
     assert(deterministic[1].difference == 0 && deterministic[1].difference_std_error == 0);
     market.volatilities = {.2, .3};
     auto a = price(market, std::vector{r, r}, 4097, 77, 1);
@@ -136,66 +124,22 @@ int main() {
                      .strike = 1, .notional = 100});
     expect_invalid([&] { price(single, std::vector{vanilla}, 257); });
     expect_invalid([&] { spot_delta(single, vanilla, 0, .01, 257); });
-    auto quote = scalar::price(single, std::vector{vanilla}, 100000, 19, 2);
-    // Black-Scholes call price for S=K=100, r=5%, sigma=20%, T=1.
+    // Perfect correlation reduces this two-asset payoff to a vanilla call.
+    Market identical{{100, 100}, {.2, .2}, {0, 0}, {{1, 1}, {1, 1}}, .05};
+    Rainbow identical_call({.reference_spots = {100, 100}, .maturity = 1, .payment_time = 1,
+                            .strike = 1, .notional = 100});
+    const auto quote = price(identical, std::vector{identical_call}, 100000, 19, 2);
     assert(std::abs(quote[0].mean - 10.4505835721856) < 5 * quote[0].std_error);
-    assert(quote[0].engine == EngineUsed::Scalar); // single asset: no SIMD engine
-    bool bad_market = false;
-    single.correlation[0][0] = std::numeric_limits<double>::quiet_NaN();
-    try { (void)scalar::price(single, std::vector{vanilla}, 10); }
-    catch (const std::invalid_argument&) { bad_market = true; }
-    assert(bad_market);
-
-    Market fixed{.spots = {1}, .volatilities = {0}, .dividend_yields = {0},
-                 .correlation = {{1}}, .rate = 0};
-    SequenceProduct first{{1}, {{{1, 2}}}};
-    SequenceProduct second{{.5, 1}, {{{1, 2}}, {{2, 4}}}};
-    auto mixed = scalar::price(fixed, std::vector{first, second}, 2);
-    assert(mixed[0].mean == 1.5 && mixed[0].std_error == .5);
-    assert(mixed[1].mean == 4.5 && mixed[1].std_error == 1.5);
-    assert(mixed[1].difference == 3 && mixed[1].difference_std_error == 1);
-
-    SequenceProduct large{{1}, {{{1e200, 2e200}}}};
-    auto large_quote = scalar::price(fixed, std::vector{large}, 2);
-    assert(std::abs(large_quote[0].mean / 1e200 - 1.5) < 1e-12);
-    assert(std::abs(large_quote[0].std_error / 1e200 - .5) < 1e-12);
-
-    SequenceProduct positive{{1}, {{{1e308, 1e308}}}};
-    SequenceProduct negative{{1}, {{{-1e308, -1e308}}}};
-    bool difference_overflow = false;
-    try { (void)scalar::price(fixed, std::vector{positive, negative}, 2); }
-    catch (const std::overflow_error&) { difference_overflow = true; }
-    assert(difference_overflow);
-
-    // Paired central spot delta: analytic Black-Scholes value and sampled error.
-    Market risk_market{.spots = {100}, .volatilities = {.2}, .dividend_yields = {0},
-                       .correlation = {{1}}, .rate = .05};
-    auto delta = scalar::spot_delta(risk_market, vanilla, 0, .01, 100000, 19, 2);
-    assert(delta.std_error > 0);
-    assert(std::abs(delta.delta - .636830651175619) < 5 * delta.std_error);
-    auto delta_parallel = scalar::spot_delta(risk_market, vanilla, 0, .01, 100000, 19, 4);
-    assert(delta.delta == delta_parallel.delta && delta.std_error == delta_parallel.std_error);
-    risk_market.volatilities[0] = 0;
-    auto fixed_delta = scalar::spot_delta(risk_market, vanilla, 0, .01, 1025, 19, 1);
-    assert(std::abs(fixed_delta.delta - 1) < 1e-12 && fixed_delta.std_error < 1e-12);
-
-    PhoenixTerms risk_terms{.reference_spots = {100}, .observation_times = {1, 2},
-        .payment_times = {1, 2}, .coupon_barriers = {2, 2}, .coupon_rates = {.1, .1},
-        .autocall_barriers = {0, 0}, .notional = 100, .downside_barrier = 2, .memory = true};
-    risk_market.rate = 0;
-    auto phoenix_delta = scalar::spot_delta(risk_market, Phoenix(risk_terms), 0, .01, 1025);
-    assert(std::abs(phoenix_delta.delta - 1) < 1e-12 && phoenix_delta.std_error < 1e-12);
+    auto nan_market = identical;
+    nan_market.correlation[0][0] = std::numeric_limits<double>::quiet_NaN();
+    expect_invalid([&] { price(nan_market, std::vector{identical_call}, 10); });
+    auto malformed = identical;
+    malformed.correlation[1].clear();
+    expect_invalid([&] { price(malformed, std::vector{identical_call}, 10); });
     for (double invalid : {0., -0.01, 1., std::numeric_limits<double>::infinity(),
-                           std::numeric_limits<double>::quiet_NaN(), 1e-20}) {
-        bool rejected = false;
-        try { (void)scalar::spot_delta(risk_market, vanilla, 0, invalid, 2); }
-        catch (const std::invalid_argument&) { rejected = true; }
-        assert(rejected);
-    }
-    bool bad_asset = false;
-    try { (void)scalar::spot_delta(risk_market, vanilla, 1, .01, 2); }
-    catch (const std::invalid_argument&) { bad_asset = true; }
-    assert(bad_asset);
+                           std::numeric_limits<double>::quiet_NaN(), 1e-20})
+        expect_invalid([&] { spot_delta(identical, identical_call, 0, invalid, 2); });
+    expect_invalid([&] { spot_delta(identical, identical_call, 2, .01, 2); });
 
     // SIMD paired bumps keep references contractual and share paths.
     Market simd_market{.spots = {100, 200}, .volatilities = {.2, .2},
@@ -212,8 +156,6 @@ int main() {
     auto large_terms = simd_terms;
     large_terms.notional = 1e100;
     expect_invalid([&] { price(simd_market, std::vector{Rainbow(large_terms)}, 257, 19, 1); });
-    auto large_scalar = scalar::price(simd_market, std::vector{Rainbow(large_terms)}, 257, 19, 1).front();
-    assert(large_scalar.engine == EngineUsed::Scalar && large_scalar.mean > 0);
     bool range_rejected = false;
     try { (void)simd::price_rainbow(simd_market, std::vector{large_terms}, 257, 19, 1); }
     catch (const std::invalid_argument&) { range_rejected = true; }
@@ -221,11 +163,7 @@ int main() {
     auto other_terms = simd_terms; other_terms.maturity = 2; other_terms.payment_time = 2;
     std::vector<Rainbow> differing{Rainbow(simd_terms), Rainbow(other_terms)};
     expect_invalid([&] { price(simd_market, differing, 257, 19, 1); });
-    auto union_scalar = scalar::price(simd_market, differing, 257, 19, 1);
-    assert(union_scalar.size() == 2 && union_scalar[1].engine == EngineUsed::Scalar);
     expect_invalid([&] { spot_delta(simd_market, Rainbow(simd_terms), 0, 1e-10, 257, 19, 1); });
-    auto tiny_scalar = scalar::spot_delta(simd_market, Rainbow(simd_terms), 0, 1e-10, 257, 19, 1);
-    assert(tiny_scalar.delta > 0 && tiny_scalar.std_error > 0);
     auto invalid_market = simd_market; invalid_market.correlation[0][1] = 2;
     bool invalid_rejected = false;
     try { (void)price(invalid_market, std::vector{Rainbow(simd_terms)}, 257, 19, 1); }

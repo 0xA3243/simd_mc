@@ -35,48 +35,7 @@ inline SpotBump validate_spot_bump(const Market& market, std::size_t asset, doub
     return {rounded_lower, rounded_upper, denominator};
 }
 
-// A separate product copy keeps path-dependent state independent for each bump.
-template<class Product>
-class ScaledSpotProduct {
-public:
-    ScaledSpotProduct(Product product, std::size_t asset, double scale)
-        : product_(std::move(product)), asset_(asset), scale_(scale) {}
-    std::size_t asset_count() const { return product_.asset_count(); }
-    const auto& observation_times() const { return product_.observation_times(); }
-    void reset() { product_.reset(); }
-    auto observe(std::size_t index, std::span<const double> spots) {
-        scaled_.assign(spots.begin(), spots.end());
-        scaled_[asset_] *= scale_;
-        if (!finite(scaled_[asset_])) throw std::overflow_error("bumped spot overflow");
-        return product_.observe(index, std::span<const double>(scaled_));
-    }
-private:
-    Product product_;
-    std::size_t asset_;
-    double scale_;
-    std::vector<double> scaled_;
-};
 } // namespace detail
-
-namespace scalar {
-// Relative bump of the initial spot, holding contractual reference levels fixed.
-template<class Product>
-SpotDeltaResult spot_delta(const Market& market, Product product, std::size_t asset,
-                           double relative_bump, std::size_t paths,
-                           std::uint64_t seed = 42, int workers = 0) {
-    const auto bump = detail::validate_spot_bump(market, asset, relative_bump);
-    using Adapter = detail::ScaledSpotProduct<Product>;
-    auto quotes = scalar::price(market, std::vector<Adapter>{Adapter(product, asset, bump.lower),
-                                                     Adapter(std::move(product), asset, bump.upper)},
-                        paths, seed, workers);
-    SpotDeltaResult result{quotes[1].difference / bump.denominator,
-                           quotes[1].difference_std_error / bump.denominator};
-    if (!detail::finite(result.delta) || !detail::finite(result.std_error))
-        throw std::overflow_error("spot delta statistics overflow");
-    return result;
-}
-
-} // namespace scalar
 
 namespace simd {
 namespace detail_risk {
