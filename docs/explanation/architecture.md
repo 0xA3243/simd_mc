@@ -28,7 +28,7 @@ src/
     ├── barriers/                SingleBarrier (Down/Up × hard/bridge), None
     ├── payoffs/                 European Call/Put
     ├── refill/                  Independent, AntitheticPreferred
-    ├── compaction/              EveryStep, Adaptive (+ AVX-512/AVX2/portable paths)
+    ├── compaction/              EveryStep, Adaptive (+ AVX-512/AVX2/SSE2 paths)
     ├── rng/                     digitally shifted Sobol + Box–Muller
     ├── engine/                  MonteCarloEngine template
     └── api/                     price(), price_batch(), price_conditional_last_step()

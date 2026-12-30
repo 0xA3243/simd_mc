@@ -161,25 +161,36 @@ inline FloatV log_increment(FloatV drift, FloatV diffusion, FloatV normal) {
 #ifdef __FMA__
     // Round each increment before adding it to the path, even under fast-math.
     return stdx::fma(diffusion, normal, drift);
-#elif __has_builtin(__builtin_assoc_barrier)
+#else
     // GCC's reassociation barrier takes a compiler vector type.
     using Native = float __attribute__((vector_size(sizeof(FloatV))));
     const auto increment = __builtin_bit_cast(Native, drift + diffusion * normal);
     return __builtin_bit_cast(FloatV, __builtin_assoc_barrier(increment));
-#else
-    return drift + diffusion * normal;
 #endif
+}
+
+// For extreme returns the factor can overflow float even though the final
+// spot fits. Compute exp(x / 1024) in packed doubles and square ten times.
+// Any return between positive floats has |x| < 193, so |x / 1024| < 0.19.
+// The degree-10 Taylor remainder there is below 4e-16 before squaring.
+[[gnu::noinline]] inline FloatV wide_terminal_spots(FloatV log_spot, float initial_spot) {
+    using DoubleV = VectorStatistics::DoubleV;
+    // Beyond these bounds even the largest spot rounds to zero on a
+    // decline and the smallest positive spot overflows on a rise.
+    const FloatV bounded = stdx::min(stdx::max(log_spot, FloatV(-193)), FloatV(193));
+    const DoubleV x = stdx::static_simd_cast<DoubleV>(bounded) * DoubleV(0x1p-10);
+    DoubleV factor(1.0);
+    for (int k = 10; k > 0; --k)
+        factor = DoubleV(1.0) + factor * x * DoubleV(1.0 / k);
+    for (int k = 0; k < 10; ++k) factor *= factor;
+    return stdx::static_simd_cast<FloatV>(DoubleV(initial_spot) * factor);
 }
 
 inline FloatV terminal_spots(FloatV log_spot, MaskV mature, float initial_spot) {
     FloatV spot = FloatV(initial_spot) * simd_exp(log_spot);
-    // The return factor can exceed the SIMD exp range even when spot is representable.
     const auto wide = mature && ((log_spot < FloatV(-87.0f)) || (log_spot > FloatV(88.0f)));
-    if (any_of(wide)) {
-        for (std::size_t lane = 0; lane < FloatV::size(); ++lane)
-            if (wide[lane])
-                spot[lane] = static_cast<float>(double(initial_spot) * std::exp(double(log_spot[lane])));
-    }
+    if (any_of(wide)) [[unlikely]]
+        stdx::where(wide, spot) = wide_terminal_spots(log_spot, initial_spot);
     return spot;
 }
 
@@ -372,17 +383,6 @@ template<bool Paired = false>
 inline BatchResult price_batch_impl(models::GBM model, std::span<const BatchQuote> quotes,
                                     SimConfig config, std::span<const double> weights, bool compact) {
     config.validate();
-#if defined(__AVX512F__)
-    constexpr bool supported = FloatV::size() == 4 || FloatV::size() == 8 || FloatV::size() == 16;
-#elif defined(__AVX2__)
-    constexpr bool supported = FloatV::size() == 4 || FloatV::size() == 8;
-#elif defined(__SSE2__)
-    constexpr bool supported = FloatV::size() == 4;
-#else
-    constexpr bool supported = false;
-#endif
-    if (compact && !supported)
-        throw std::runtime_error("compact batch requires SSE2, AVX2, or AVX512 SIMD");
     if (!weights.empty() && weights.size() != quotes.size())
         throw std::invalid_argument("portfolio weights must match quote count");
     // Bit-cast finiteness checks: std::isfinite can be optimised away
@@ -398,8 +398,7 @@ inline BatchResult price_batch_impl(models::GBM model, std::span<const BatchQuot
             throw std::invalid_argument("BatchQuote strike must be finite");
     }
     for (const double weight : weights) {
-        if ((std::bit_cast<std::uint64_t>(weight) & 0x7ff0000000000000ull)
-                == 0x7ff0000000000000ull)
+        if (!detail::finite(weight))
             throw std::invalid_argument("portfolio weights must be finite");
     }
     if (quotes.empty()) return {};

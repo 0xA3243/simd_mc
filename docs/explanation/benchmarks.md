@@ -162,5 +162,4 @@ the remaining gap is discrete-monitoring bias, not engine error.
   implementation.
 - No tail-latency distribution beyond the p95 above — the sustained harness keeps
   only mean and p95.
-- No measurement of the portable compaction fallback on hardware without
-  `VCOMPRESSPS`; the AVX-512 path is the one the tables exercise.
+- No controlled comparison across SSE2, AVX2 and AVX-512 compaction kernels.

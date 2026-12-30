@@ -69,8 +69,9 @@ local_path_override(
 The override can point to a checkout or an extracted release source archive.
 
 `-march=native` is part of the flag set. If you ship binaries built with this
-module to other machines, override it in your own `.bazelrc` — the portable
-compaction fallback is selected automatically when `VCOMPRESSPS` is unavailable.
+module to other machines, select a supported baseline in your own `.bazelrc`.
+Compaction requires SSE2 for four lanes, AVX2 for eight or AVX-512F for sixteen.
+Unsupported width and instruction set combinations fail to compile.
 
 ## What is not wired up
 

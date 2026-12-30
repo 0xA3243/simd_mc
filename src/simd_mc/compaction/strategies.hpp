@@ -1,22 +1,19 @@
 #pragma once
 /// simd_mc/compaction/strategies.hpp
 /// EveryStep and Adaptive compaction strategies.
-///
-/// on avx-512 uses VCOMPRESSPS / VPCOMPRESSD for hot registers. else portable scalar shuffle.
 
 #include "../core/lane_register.hpp"
 #include "../core/simd_compat.hpp"
 #include <bit>
 
-#if defined(__SSE2__)
 #include <immintrin.h>
-#endif
+#include <type_traits>
 
 namespace simd_mc::compaction {
 
 namespace detail {
 
-#ifdef __SSE2__
+#if !defined(__AVX2__)
 // SSE2 shuffle immediates are selected from the sixteen live-lane masks.
 inline __m128 compact_shuffle_sse2(__m128 value, unsigned bits) {
     switch (bits) {
@@ -53,7 +50,7 @@ void compact_lanes_sse2(LaneRegister<V, TrackMetadata, TrackWeight>& lanes) {
     V positions([](auto i) { return float(i); });
     lanes.alive = positions < V(float(count));
     lanes.needs_refill = !lanes.alive;
-    // The portable four-lane implementation always clears vacated lanes.
+    // The four-lane implementation always clears vacated lanes.
     stdx::where(lanes.needs_refill, lanes.spot) = V(0.0f);
     if constexpr (TrackWeight) stdx::where(lanes.needs_refill, lanes.survival_weight) = V(1.0f);
     stdx::where(float_mask_to_int(lanes.needs_refill), lanes.steps_remaining) = IntV(0);
@@ -139,55 +136,6 @@ void compact_lanes_avx2(LaneRegister<V, TrackMetadata, TrackWeight>& lanes,
 }
 #endif
 
-template <typename V, bool TrackMetadata, bool TrackWeight>
-void compact_lanes_portable(LaneRegister<V, TrackMetadata, TrackWeight>& lanes) {
-    using T = typename V::value_type;
-    constexpr std::size_t W = V::size();
-
-    std::array<T,        W> new_spot{};
-    std::array<T,        W> new_weight{};
-    std::array<int32_t,  W> new_steps{};
-    std::array<LaneRole, W> new_role{};
-    std::array<uint64_t, W> new_path_id{};
-
-    std::size_t write = 0;
-    for (std::size_t read = 0; read < W; ++read) {
-        if (!lanes.needs_refill[read]) {
-            new_spot[write]    = static_cast<T>(lanes.spot[read]);
-            if constexpr (TrackWeight)
-                new_weight[write] = static_cast<T>(lanes.survival_weight[read]);
-            new_steps[write]   = static_cast<int32_t>(lanes.steps_remaining[read]);
-            new_role[write]    = (lanes.role[read] == LaneRole::HasPartner)
-                                    ? LaneRole::Independent
-                                    : lanes.role[read];
-            if constexpr (TrackMetadata) new_path_id[write] = lanes.path_id[read];
-            ++write;
-        }
-    }
-
-    std::size_t n_live = write;
-    for (std::size_t i = n_live; i < W; ++i) {
-        new_spot[i] = T(0); new_steps[i] = 0;
-        if constexpr (TrackWeight) new_weight[i] = T(1);
-        new_role[i] = LaneRole::Dead;
-    }
-
-    for (std::size_t i = 0; i < W; ++i) {
-        lanes.spot[i] = new_spot[i];
-        if constexpr (TrackWeight) lanes.survival_weight[i] = new_weight[i];
-        lanes.steps_remaining[i] = new_steps[i]; lanes.role[i] = new_role[i];
-        if constexpr (TrackMetadata) {
-            lanes.path_id[i] = new_path_id[i];
-            lanes.partner_lane[i] = -1;
-        }
-    }
-
-    for (std::size_t i = 0; i < W; ++i) {
-        lanes.needs_refill[i] = (i >= n_live);
-        lanes.alive[i]        = (i < n_live);
-    }
-}
-
 #ifdef __AVX512F__
 /// avx-512 hardware compaction for 16wide vectors
 /// VCOMPRESSPS for spot/weight, VPCOMPRESSD for steps_remaining
@@ -200,7 +148,7 @@ void compact_lanes_avx512(LaneRegister<V, TrackMetadata, TrackWeight>& lanes) {
         if (!lanes.needs_refill[i]) live_bits |= (1u << i);
 
     __mmask16 live_mask = _cvtu32_mask16(live_bits);
-    int n_live = __builtin_popcount(live_bits);
+    int n_live = std::popcount(live_bits);
 
     // VCOMPRESSPS: spot
     __m512 spot_raw = __builtin_bit_cast(__m512, lanes.spot);
@@ -255,30 +203,16 @@ void compact_lanes_avx512(LaneRegister<V, TrackMetadata, TrackWeight>& lanes) {
 }
 #endif
 
-/// dispatch: avx-512 hardware path when available and width matches
 template <typename V, bool TrackMetadata, bool TrackWeight>
 void compact_lanes(LaneRegister<V, TrackMetadata, TrackWeight>& lanes,
-                   bool clear_tail = true) {
-#ifdef __AVX512F__
-    if constexpr (V::size() == 16) {
-        compact_lanes_avx512(lanes);
-#ifdef __AVX2__
-    } else if constexpr (V::size() == 8) {
-        compact_lanes_avx2(lanes, clear_tail);
-#endif
-    } else {
-        compact_lanes_portable(lanes);
-    }
+                   [[maybe_unused]] bool clear_tail = true) {
+    static_assert(std::is_same_v<V, FloatV>, "compaction requires native float lanes");
+#if defined(__AVX512F__)
+    compact_lanes_avx512(lanes);
 #elif defined(__AVX2__)
-    if constexpr (V::size() == 8) compact_lanes_avx2(lanes, clear_tail);
-    else compact_lanes_portable(lanes);
+    compact_lanes_avx2(lanes, clear_tail);
 #else
-#if defined(__SSE2__)
-    if constexpr (V::size() == 4) compact_lanes_sse2(lanes);
-    else compact_lanes_portable(lanes);
-#else
-    compact_lanes_portable(lanes);
-#endif
+    compact_lanes_sse2(lanes);
 #endif
 }
 

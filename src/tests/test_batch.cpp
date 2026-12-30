@@ -37,6 +37,18 @@ void test_small_steps_near_barrier() {
 
 void test_wide_log_return() {
     using namespace simd_mc;
+    // Mix ordinary and extreme returns in one register. Check the packed
+    // result against double exp rounded once to a terminal float.
+    for (float base : {1e-37f, 1e37f}) {
+        for (int i = 0; i < 80; ++i) {
+            FloatV x(0.0f);
+            x[0] = (base < 1 ? 1.f : -1.f) * (88.125f + i);
+            x[1] = -10000.0f;
+            const FloatV spot = batch_detail::terminal_spots(x, MaskV(true), base);
+            const float expected = static_cast<float>(double(base) * std::exp(double(x[0])));
+            assert(spot[0] == expected && spot[1] == 0 && spot[2] == base);
+        }
+    }
     for (const float rate : {-100.0f, 100.0f}) {
         const SimConfig config{.initial_spot = rate > 0.0f ? 1.0e-30f : 1.0e30f,
                                .n_paths = simd_width + 1, .n_steps = 100,

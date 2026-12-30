@@ -31,6 +31,7 @@
 #include "../rng/sobol.hpp"
 #include <sobol/path_batch.hpp>
 #include <array>
+#include <bit>
 #include <span>
 #include <optional>
 #include "../compaction/strategies.hpp"
@@ -98,12 +99,8 @@ inline bool invalid_flow(DoubleV flow, float discount_factor, typename DoubleV::
 }
 inline DoubleV widen(FloatV x) { return stdx::static_simd_cast<DoubleV>(x); }
 inline typename DoubleV::mask_type widen_mask(MaskV x) {
-#ifdef __GLIBCXX__
     // libstdc++ can extract the lane bits directly instead of visiting each lane.
     return stdx::__proposed::static_simd_cast<DoubleV>(x);
-#else
-    return stdx::to_fixed_size(x);
-#endif
 }
 inline float discount(double exponent) {
     if (!detail::engine_finite(exponent) || exponent < -86.0 || exponent > 88.0)
@@ -360,58 +357,32 @@ inline bool phoenix_cashflow(FloatV worst, MaskV coupon_met, MaskV call_met,
 
 // Stable lane permutation, shared by every numeric sidecar of a path.
 struct SurvivorPack {
-    unsigned bits = 0;
-    std::size_t count = 0;
-#if defined(__AVX2__)
-    __m256i indexes{};
+    unsigned bits;
+    std::size_t count;
+#if defined(__AVX2__) && !defined(__AVX512F__)
+    __m256i indexes;
 #endif
-    template<class V>
-    static unsigned mask_bits(V value) {
-#if defined(__AVX512F__)
-        if constexpr (V::size() == 16)
-            return static_cast<unsigned>(_mm512_cmp_ps_mask(__builtin_bit_cast(__m512, value), _mm512_setzero_ps(), _CMP_LT_OQ));
-        else
-#endif
-#if defined(__AVX2__)
-        if constexpr (V::size() == 8)
-            return static_cast<unsigned>(_mm256_movemask_ps(__builtin_bit_cast(__m256, value)));
-        else
-#endif
-#if defined(__SSE2__)
-        if constexpr (V::size() == 4)
-            return static_cast<unsigned>(_mm_movemask_ps(__builtin_bit_cast(__m128, value)));
-        else
-#endif
-        { static_assert(V::size() == 0, "unsupported SIMD width or ISA"); }
-    }
     explicit SurvivorPack(MaskV live) {
-        bits = mask_bits(select(live, FloatV(-1), FloatV(0)));
-        count = std::popcount(bits);
-#if defined(__AVX2__)
-        if constexpr (W == 8)
-            indexes = compaction::detail::permutation(bits);
+#if defined(__AVX512F__)
+        bits = __builtin_bit_cast(__mmask16, live);
+#elif defined(__AVX2__)
+        bits = _mm256_movemask_ps(__builtin_bit_cast(__m256, live));
+        indexes = compaction::detail::permutation(bits);
+#else
+        bits = _mm_movemask_ps(__builtin_bit_cast(__m128, live));
 #endif
+        count = std::popcount(bits);
     }
-    template<class V>
-    void store(V value, float* destination) const {
+    void store(FloatV value, float* destination) const {
         if (!count) return;
         if (count == W) { value.copy_to(destination, stdx::element_aligned); return; }
 #if defined(__AVX512F__)
-        if constexpr (V::size() == 16) {
-            _mm512_mask_compressstoreu_ps(destination, static_cast<__mmask16>(bits), __builtin_bit_cast(__m512, value));
-        } else
+        _mm512_mask_compressstoreu_ps(destination, static_cast<__mmask16>(bits), __builtin_bit_cast(__m512, value));
+#elif defined(__AVX2__)
+        _mm256_storeu_ps(destination, _mm256_permutevar8x32_ps(__builtin_bit_cast(__m256, value), indexes));
+#else
+        _mm_storeu_ps(destination, compaction::detail::compact_shuffle_sse2(__builtin_bit_cast(__m128, value), bits));
 #endif
-#if defined(__AVX2__)
-        if constexpr (V::size() == 8) {
-            _mm256_storeu_ps(destination, _mm256_permutevar8x32_ps(__builtin_bit_cast(__m256, value), indexes));
-        } else
-#endif
-#if defined(__SSE2__)
-        if constexpr (V::size() == 4) {
-            _mm_storeu_ps(destination, compaction::detail::compact_shuffle_sse2(__builtin_bit_cast(__m128, value), bits));
-        } else
-#endif
-        { static_assert(V::size() == 0, "unsupported SIMD width or ISA"); }
     }
 };
 

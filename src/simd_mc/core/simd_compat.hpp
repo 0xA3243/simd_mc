@@ -22,6 +22,16 @@ using IntMaskV = stdx::native_simd_mask<int32_t>;
 
 inline constexpr int simd_width = FloatV::size();
 
+#if defined(__AVX512F__)
+static_assert(simd_width == 16);
+#elif defined(__AVX2__)
+static_assert(simd_width == 8);
+#elif defined(__SSE2__)
+static_assert(simd_width == 4, "Eight-lane simd_mc builds require AVX2, not AVX1");
+#else
+#error "simd_mc requires SSE2, AVX2 or AVX-512F"
+#endif
+
 using stdx::any_of;
 using stdx::none_of;
 using stdx::all_of;
