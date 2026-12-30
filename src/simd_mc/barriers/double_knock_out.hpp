@@ -1,8 +1,7 @@
 #pragma once
 
 #include "../core/simd_compat.hpp"
-#include <bit>
-#include <cstdint>
+#include "../core/finite.hpp"
 #include <stdexcept>
 
 namespace simd_mc::barriers {
@@ -12,17 +11,15 @@ class DoubleKnockOut {
     float lower_;
     float upper_;
 
-    static bool finite(float x) {
-        return (std::bit_cast<std::uint32_t>(x) & UINT32_C(0x7f800000)) !=
-               UINT32_C(0x7f800000);
-    }
-
 public:
     static constexpr bool uses_uniforms = false;
 
     DoubleKnockOut(float lower, float upper) : lower_(lower), upper_(upper) {
-        // Bit-based finiteness checks remain valid with -ffast-math.
-        if (!finite(lower) || !finite(upper) || lower <= 0.0f || upper <= lower)
+        validate();
+    }
+
+    void validate() const {
+        if (!detail::finite(lower_) || !detail::finite(upper_) || lower_ <= 0.0f || upper_ <= lower_)
             throw std::invalid_argument("double knock-out requires finite positive ordered barriers");
     }
 

@@ -4,6 +4,7 @@
 #include "../core/simd_compat.hpp"
 #include "../core/lane_register.hpp"
 #include <concepts>
+#include <type_traits>
 
 namespace simd_mc::concepts {
 
@@ -17,6 +18,7 @@ concept BarrierCondition = requires(
     B barrier, V spot_before, V spot_after, V uniforms,
     typename V::value_type dt, typename V::mask_type prior_alive
 ) {
+    typename std::bool_constant<B::uses_uniforms>;
     { barrier.check(spot_before, spot_after, uniforms, dt, prior_alive) }
         -> std::same_as<typename V::mask_type>;
 };
@@ -33,7 +35,7 @@ concept RefillPolicy = requires(R policy, Lanes& lanes, typename V::mask_type va
 
 template <typename C, typename V, typename Lanes = LaneRegister<V>>
 concept CompactionStrategy = requires(C strategy, Lanes& lanes) {
-    { strategy.maybe_compact(lanes) } -> std::same_as<bool>;
+    { strategy.maybe_compact(lanes, false) } -> std::same_as<bool>;
 };
 
 template <typename E, typename V>

@@ -1,6 +1,7 @@
 #pragma once
 /// Knock-in via vanilla minus zero-rebate knock-out parity.
 #include "builder.hpp"
+#include "../core/finite.hpp"
 #include "../barriers/double_knock_out.hpp"
 #include <cmath>
 #include <bit>
@@ -20,31 +21,25 @@ template <>
 struct knock_in_barrier_eligible<barriers::DoubleKnockOut> : std::true_type {};
 
 namespace detail {
-inline bool knock_in_finite(float x) {
-    return (std::bit_cast<std::uint32_t>(x) & UINT32_C(0x7f800000)) != UINT32_C(0x7f800000);
-}
-inline bool knock_in_finite(double x) {
-    return (std::bit_cast<std::uint64_t>(x) & UINT64_C(0x7ff0000000000000)) != UINT64_C(0x7ff0000000000000);
-}
 template <typename Barrier>
-void validate_knock_in_barrier(const Barrier&, models::GBM) {}
+void validate_knock_in_barrier(const Barrier& barrier, models::GBM) { barrier.validate(); }
 template <barriers::Direction Dir, bool Bridge>
 void validate_knock_in_barrier(const barriers::SingleBarrier<Dir, Bridge>& barrier, models::GBM model) {
-    if (!knock_in_finite(barrier.level) || barrier.level <= 0)
+    if (!finite(barrier.level) || barrier.level <= 0)
         throw std::invalid_argument("knock-in: invalid barrier level");
     if constexpr (Bridge) {
-        if (!knock_in_finite(barrier.vol) || barrier.vol != model.volatility)
+        if (!finite(barrier.vol) || barrier.vol != model.volatility)
             throw std::invalid_argument("knock-in: bridge and model volatilities must match");
     }
 }
 template <typename Barrier>
 void validate_knock_in_step(models::GBM model, const Barrier&, SimConfig cfg) {
     const float dt = cfg.dt();
-    if (!knock_in_finite(dt) || dt < std::numeric_limits<float>::min())
+    if (!finite(dt) || dt < std::numeric_limits<float>::min())
         throw std::invalid_argument("knock-in: timestep outside float range");
     model.set_timestep(dt);
-    if (!knock_in_finite(model.drift_per_step) ||
-        !knock_in_finite(model.vol_sqrt_dt) ||
+    if (!finite(model.drift_per_step) ||
+        !finite(model.vol_sqrt_dt) ||
         (model.volatility > 0 && model.vol_sqrt_dt < std::numeric_limits<float>::min()))
         throw std::invalid_argument("knock-in: GBM step outside float range");
 }
@@ -54,7 +49,7 @@ void validate_knock_in_step(models::GBM model, const barriers::SingleBarrier<Dir
     if constexpr (Bridge) {
         if (model.volatility > 0) {
             const float variance = barrier.vol * barrier.vol * cfg.dt();
-            if (!knock_in_finite(variance) || variance < std::numeric_limits<float>::min())
+            if (!finite(variance) || variance < std::numeric_limits<float>::min())
                 throw std::invalid_argument("knock-in: bridge variance outside float range");
         }
     }
@@ -83,19 +78,6 @@ double knock_in_vanilla(models::GBM model, payoffs::European<Type> payoff, SimCo
     else return discount * (k * knock_in_normal_cdf(-d2) - forward * knock_in_normal_cdf(-d1));
 }
 
-template <typename Barrier, typename Payoff>
-SimulationResult knock_in_ko(models::GBM model, Barrier barrier, Payoff payoff, SimConfig cfg) {
-    return price(model, barrier, payoff, cfg);
-}
-template <barriers::Direction Dir, bool Bridge, typename Payoff>
-SimulationResult knock_in_ko(models::GBM model, barriers::SingleBarrier<Dir, Bridge> barrier,
-                              Payoff payoff, SimConfig cfg) {
-    if constexpr (Bridge) {
-        if (model.volatility == 0)
-            return price(model, barriers::SingleBarrier<Dir, false>{.level = barrier.level}, payoff, cfg);
-    }
-    return price(model, barrier, payoff, cfg);
-}
 } // namespace detail
 
 /// The returned standard error is that of the KO estimator. The analytic
@@ -120,13 +102,13 @@ SimulationResult price_knock_in(models::GBM model, Barrier barrier,
         throw std::invalid_argument("knock-in: n_threads must not be negative");
     if (config.compaction_threshold < 0)
         throw std::invalid_argument("knock-in: compaction_threshold must not be negative");
-    if (!detail::knock_in_finite(config.initial_spot) ||
-        !detail::knock_in_finite(payoff.strike) ||
-        !detail::knock_in_finite(model.risk_free_rate) ||
-        !detail::knock_in_finite(model.dividend_yield) ||
-        !detail::knock_in_finite(model.volatility) ||
-        !detail::knock_in_finite(config.T) ||
-        !detail::knock_in_finite(config.risk_free_rate) ||
+    if (!detail::finite(config.initial_spot) ||
+        !detail::finite(payoff.strike) ||
+        !detail::finite(model.risk_free_rate) ||
+        !detail::finite(model.dividend_yield) ||
+        !detail::finite(model.volatility) ||
+        !detail::finite(config.T) ||
+        !detail::finite(config.risk_free_rate) ||
         !(config.initial_spot > 0) || !(payoff.strike >= 0) ||
         !(model.volatility >= 0) || !(config.T >= 0))
         throw std::invalid_argument("knock-in: invalid spot, strike, volatility or maturity");
@@ -137,10 +119,10 @@ SimulationResult price_knock_in(models::GBM model, Barrier barrier,
         throw std::invalid_argument("knock-in: maturity outside float range");
     detail::validate_knock_in_barrier(barrier, model);
     const double discount = config.discount_factor();
-    if (!detail::knock_in_finite(discount) || discount <= 0)
+    if (!detail::finite(discount) || discount <= 0)
         throw std::invalid_argument("knock-in: unusable discount factor");
     const double vanilla = detail::knock_in_vanilla(model, payoff, config);
-    if (!detail::knock_in_finite(vanilla) || !detail::knock_in_finite(vanilla / discount))
+    if (!detail::finite(vanilla) || !detail::finite(vanilla / discount))
         throw std::invalid_argument("knock-in: vanilla value is not finite");
     if (!barrier.initially_alive(config.initial_spot))
         return {.price = vanilla, .paths_simulated = config.n_paths,
@@ -148,9 +130,25 @@ SimulationResult price_knock_in(models::GBM model, Barrier barrier,
     if (config.T == 0)
         return {.paths_simulated = config.n_paths, .discount_factor = discount};
     detail::validate_knock_in_step(model, barrier, config);
-    auto result = detail::knock_in_ko(model, barrier, payoff, config);
-    if (!detail::knock_in_finite(result.price) || !detail::knock_in_finite(result.std_error) ||
-        !detail::knock_in_finite(result.welford_mean) || !detail::knock_in_finite(result.welford_m2))
+    if constexpr (std::is_same_v<Barrier, barriers::DownAndOutBridge> ||
+                  std::is_same_v<Barrier, barriers::UpAndOutBridge>) {
+        // With zero diffusion the GBM path is monotone. The initial spot
+        // survived, so only the terminal spot can establish a crossing.
+        if (model.volatility == 0) {
+            const double growth = double(model.risk_free_rate) - model.dividend_yield;
+            const double terminal = config.initial_spot * std::exp(growth * config.T);
+            if (!detail::finite(terminal) || terminal <= 0)
+                throw std::overflow_error("knock-in: deterministic spot out of range");
+            const bool hit = std::is_same_v<Barrier, barriers::DownAndOutBridge>
+                ? terminal <= barrier.level : terminal >= barrier.level;
+            const double value = hit ? vanilla : 0.0;
+            return {.price = value, .paths_simulated = config.n_paths,
+                    .welford_mean = value / discount, .discount_factor = discount};
+        }
+    }
+    auto result = price(model, barrier, payoff, config);
+    if (!detail::finite(result.price) || !detail::finite(result.std_error) ||
+        !detail::finite(result.welford_mean) || !detail::finite(result.welford_m2))
         throw std::overflow_error("knock-in: KO result outside float range");
     result.price = vanilla - result.price;
     result.welford_mean = vanilla / discount - result.welford_mean;

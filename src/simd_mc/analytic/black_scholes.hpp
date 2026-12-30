@@ -7,7 +7,7 @@
 /// throughout: these are reference values the Monte Carlo engine is checked
 /// against, so they should not share its float32 rounding.
 
-#include <bit>
+#include "../core/finite.hpp"
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -16,12 +16,7 @@ namespace simd_mc::analytic {
 
 namespace detail {
 
-inline bool finite(double x) {
-    // std::isfinite can be optimised away under the library's -ffast-math
-    // flags; the exponent bits cannot.
-    return (std::bit_cast<std::uint64_t>(x) & 0x7ff0000000000000ull) !=
-           0x7ff0000000000000ull;
-}
+using simd_mc::detail::finite;
 
 inline void validate_vanilla(double spot, double strike, double rate,
                              double dividend, double volatility,

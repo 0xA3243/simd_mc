@@ -20,8 +20,13 @@ struct CountingRng {
 };
 
 struct NeverCompact {
-    bool maybe_compact(LaneRegister<FloatV>&) { return false; }
+    bool maybe_compact(LaneRegister<FloatV>&, bool) { return false; }
 };
+
+struct LegacyCompaction {
+    bool maybe_compact(LaneRegister<FloatV>&);
+};
+static_assert(!concepts::CompactionStrategy<LegacyCompaction, FloatV>);
 
 // A deterministic final monitoring date with both knock-outs and survivors.
 struct AlternatingTerminal {
@@ -93,6 +98,8 @@ int main() {
                 payoffs::Call{.strike = 50.0f},
                 refill::Independent{.initial_spot = 100.0f, .total_steps = 2},
                 adaptive, CountingRng{&normals, &uniforms});
+        try { (void)engine.run(0, 2, 0.5f, 1.0f); assert(false); }
+        catch (const std::invalid_argument&) {}
         const auto result = engine.run(width + 1, 2, 0.5f, 1.0f);
         assert(result.paths_simulated == width + 1 && !result.truncated);
     }

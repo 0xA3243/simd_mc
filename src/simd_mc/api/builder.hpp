@@ -30,13 +30,11 @@ SimulationResult price_impl(
     using V = FloatV;
 
     config.validate();
-    if constexpr (requires { barrier.validate(); }) barrier.validate();
-    if constexpr (requires { payoff.validate(); }) payoff.validate();
-    if constexpr (requires { barrier.initially_alive(config.initial_spot); }) {
-        if (!barrier.initially_alive(config.initial_spot)) {
-            return {.paths_simulated = config.n_paths,
-                    .discount_factor = config.discount_factor()};
-        }
+    barrier.validate();
+    payoff.validate();
+    if (!barrier.initially_alive(config.initial_spot)) {
+        return {.paths_simulated = config.n_paths,
+                .discount_factor = config.discount_factor()};
     }
     model.set_timestep(config.dt());
 

@@ -1,9 +1,9 @@
 #pragma once
 
+#include "../core/finite.hpp"
 #include "../payoffs/european.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -27,11 +27,8 @@ struct AmericanOption {
 };
 
 namespace detail {
-// Bit inspection remains valid when callers compile with -ffast-math.
-inline bool finite(double x) {
-    return (std::bit_cast<std::uint64_t>(x) & UINT64_C(0x7ff0000000000000)) !=
-           UINT64_C(0x7ff0000000000000);
-}
+using simd_mc::detail::finite;
+
 inline double intrinsic(const AmericanOption& o, double s) {
     return std::max(o.type == payoffs::OptionType::Call ? s - o.strike : o.strike - s, 0.0);
 }

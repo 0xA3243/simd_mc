@@ -1,8 +1,7 @@
 # Add a model, barrier or payoff
 
 The pricing engine is a template parameterised on six policy types. Each policy
-is an ordinary struct with one method; there is no inheritance, no virtual call
-and no runtime dispatch on the hot path. Adding one is a header plus a line in
+is an ordinary struct. The compiler resolves policy calls at compile time. Adding one is a header plus a line in
 your call site.
 
 ```cpp
@@ -21,10 +20,16 @@ The six extension points, where they live, and whether they sit in the hot loop:
 | `Payoff` | `payoffs/` | `evaluate(terminal, survival_weight) -> V` | yes |
 | `RandomEngine` | `rng/` | `next_normal() -> V`, `next_uniform() -> V` | yes |
 | `RefillPolicy` | `refill/` | `fill(lanes, vacated) -> void` | no |
-| `CompactionStrategy` | `compaction/` | `maybe_compact(lanes) -> bool` | no |
+| `CompactionStrategy` | `compaction/` | `maybe_compact(lanes, clear_tail) -> bool` | no |
 
 `V` is `simd_mc::FloatV` (`stdx::native_simd<float>`), so a policy sees a whole
 register of paths, never a scalar.
+
+The builder calls `validate()` on barriers and payoffs, then checks
+`barrier.initially_alive(initial_spot)`. A barrier must declare
+`static constexpr bool uses_uniforms`. Set it to `true` only when `check`
+needs a uniform draw. A compaction strategy receives `clear_tail = false`
+when the engine will refill or clear vacant lanes itself.
 
 ## A new diffusion model
 
@@ -77,12 +82,19 @@ precompute into members the way `GBM` does.
 ```cpp
 // payoffs/digital.hpp
 #pragma once
+#include "../core/finite.hpp"
+#include <stdexcept>
 #include "../core/simd_compat.hpp"
 
 namespace simd_mc::payoffs {
 
 struct DigitalCall {
     float strike = 100.0f;
+
+    void validate() const {
+        if (!detail::finite(strike) || strike < 0)
+            throw std::invalid_argument("invalid digital strike");
+    }
 
     template <typename V>
     [[nodiscard]] V evaluate(V terminal, V survival_weight) const {

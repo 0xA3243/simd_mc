@@ -93,7 +93,14 @@ int main() {
     cfg.n_steps = 1;
     auto deterministic = price_knock_in(model, barriers::UpAndOut{.level = 101.f}, payoff, cfg);
     assert(std::abs(deterministic.price - std::exp(-.03) * (100 * std::exp(.03) - 100)) < 0.00002);
+    auto fixed_bridge = price_knock_in(model, barriers::UpAndOutBridge{.level = 101.f, .vol = 0.f}, payoff, cfg);
+    assert(fixed_bridge.price == deterministic.price && fixed_bridge.std_error == 0);
+    assert(fixed_bridge.issued_lane_steps == 0);
+    auto missed = price_knock_in(model, barriers::DownAndOutBridge{.level = 90.f, .vol = 0.f}, payoff, cfg);
+    assert(missed.price == 0 && missed.issued_lane_steps == 0);
     cfg.T = 0.f;
+    auto untriggered = price_knock_in(model, barrier, payoffs::Put{.strike = 110.f}, cfg);
+    assert(untriggered.price == 0 && untriggered.issued_lane_steps == 0);
     auto expired = price_knock_in(model, barriers::DownAndOut{.level = 100.f}, payoffs::Put{.strike = 110.f}, cfg);
     assert(std::abs(expired.price - 10.) < 1e-9);
     std::puts("knock-in parity passed");

@@ -3,8 +3,7 @@
 /// european call/put payoff. max() compiles to vmaxps
 
 #include "../core/simd_compat.hpp"
-#include <bit>
-#include <cstdint>
+#include "../core/finite.hpp"
 #include <stdexcept>
 
 namespace simd_mc::payoffs {
@@ -22,10 +21,7 @@ struct European {
     /// inspects the exponent bits: std::isfinite can be optimised away
     /// under the library's -ffast-math flags. Strike 0 stays legal.
     void validate() const {
-        const bool finite =
-            (std::bit_cast<std::uint32_t>(strike) & UINT32_C(0x7f800000)) !=
-            UINT32_C(0x7f800000);
-        if (!finite || strike < 0.0f)
+        if (!detail::finite(strike) || strike < 0.0f)
             throw std::invalid_argument(
                 "European strike must be finite and non-negative");
     }

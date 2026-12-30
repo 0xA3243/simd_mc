@@ -8,8 +8,8 @@
 /// down_and_out_call_bgk() folds the correction into the barrier itself, the way
 /// Broadie, Glasserman and Kou (1997) prescribe.
 
+#include "../core/finite.hpp"
 #include <algorithm>
-#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -34,17 +34,11 @@ inline double norm_cdf(double x) {
     return 0.5 * std::erfc(-x / std::sqrt(2.0));
 }
 
-inline bool finite_barrier(double x) {
-    // std::isfinite can be optimised away under the library's -ffast-math
-    // flags; the exponent bits cannot. Local to this header (rather than
-    // reusing black_scholes.hpp's detail::finite) so it stays standalone.
-    return (std::bit_cast<std::uint64_t>(x) & 0x7ff0000000000000ull) !=
-           0x7ff0000000000000ull;
-}
+using simd_mc::detail::finite;
 
 inline void validate(const BarrierOption& o) {
     for (double x : {o.spot, o.strike, o.barrier, o.rate, o.dividend, o.volatility, o.maturity})
-        if (!finite_barrier(x)) throw std::invalid_argument("analytic: nonfinite contract input");
+        if (!finite(x)) throw std::invalid_argument("analytic: nonfinite contract input");
     if (!(o.spot > 0 && o.strike > 0 && o.barrier > 0))
         throw std::invalid_argument("analytic: spot, strike and barrier must be positive");
     if (!(o.volatility > 0) || !(o.maturity > 0))
@@ -163,8 +157,8 @@ inline double bgk_shifted_barrier(double barrier, double volatility, double matu
                                   int steps, bool up) {
     constexpr double beta = 0.5825971579390106;
     if (steps < 1) throw std::invalid_argument("analytic: steps must be at least 1");
-    if (!detail::finite_barrier(barrier) || !detail::finite_barrier(volatility) ||
-        !detail::finite_barrier(maturity) ||
+    if (!detail::finite(barrier) || !detail::finite(volatility) ||
+        !detail::finite(maturity) ||
         !(barrier > 0) || !(volatility > 0) || !(maturity >= 0))
         throw std::invalid_argument("analytic: invalid barrier shift input");
     const double delta = beta * volatility * std::sqrt(maturity / static_cast<double>(steps));

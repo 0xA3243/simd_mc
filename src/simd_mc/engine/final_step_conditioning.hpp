@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../core/finite.hpp"
 #include "../models/gbm.hpp"
 #include "../barriers/single_barrier.hpp"
 #include "../payoffs/european.hpp"
@@ -49,7 +50,7 @@ double conditional_final_payoff(
     const double sd = std::sqrt(variance);
     const double log_lo = lower > 0.0 ? std::log(lower)
         : -std::numeric_limits<double>::infinity();
-    const double log_hi = std::isfinite(upper) ? std::log(upper)
+    const double log_hi = finite(upper) ? std::log(upper)
         : std::numeric_limits<double>::infinity();
     const double probability = normal_cdf_difference(
         (log_lo - log_mean) / sd, (log_hi - log_mean) / sd);

@@ -52,7 +52,8 @@ public:
     ) {
         Lanes lanes{};
         lanes.clear();
-        if (n_paths <= 0 || n_steps <= 0) return {};
+        if (n_paths <= 0 || n_steps <= 0)
+            throw std::invalid_argument("path and step counts must be positive");
         Mask initial(false);
         int paths_admitted = std::min(n_paths, static_cast<int>(W));
         for (int i = 0; i < paths_admitted; ++i) initial[i] = true;
@@ -102,11 +103,7 @@ public:
 
             V Z = rng_.next_normal();
             V U(0.5f);
-            if constexpr (requires { Barrier::uses_uniforms; }) {
-                if constexpr (Barrier::uses_uniforms) U = rng_.next_uniform();
-            } else {
-                U = rng_.next_uniform();
-            }
+            if constexpr (Barrier::uses_uniforms) U = rng_.next_uniform();
 
             // negate Z for antithetic-tagged lanes
             if constexpr (!reuse_lanes) anti = antithetic_mask(lanes);
@@ -221,12 +218,7 @@ private:
 
     void refill_available(Lanes& lanes, int& paths_admitted, int n_paths) {
         if (paths_admitted >= n_paths) return;
-        bool compacted = false;
-        if constexpr (requires { compaction_.maybe_compact(lanes, false); })
-            compacted = compaction_.maybe_compact(lanes, false);
-        else
-            compacted = compaction_.maybe_compact(lanes);
-        if (!compacted) return;
+        if (!compaction_.maybe_compact(lanes, false)) return;
 
         Mask to_fill(false);
         for (std::size_t i = 0; i < W && paths_admitted < n_paths; ++i) {

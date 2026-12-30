@@ -2,8 +2,7 @@
 /// simd_mc/barriers/single_barrier.hpp
 
 #include "../core/simd_compat.hpp"
-#include <bit>
-#include <cstdint>
+#include "../core/finite.hpp"
 #include <stdexcept>
 
 namespace simd_mc::barriers {
@@ -29,16 +28,10 @@ struct SingleBarrier {
     /// down barrier at or below 0 never knocks out, and an initially-dead
     /// level prices 0 by design. Non-bridge barriers ignore vol entirely.
     void validate() const {
-        const bool level_finite =
-            (std::bit_cast<std::uint32_t>(level) & UINT32_C(0x7f800000)) !=
-            UINT32_C(0x7f800000);
-        if (!level_finite)
+        if (!detail::finite(level))
             throw std::invalid_argument("barrier level must be finite");
         if constexpr (UseBridgeCorrection) {
-            const bool finite =
-                (std::bit_cast<std::uint32_t>(vol) & UINT32_C(0x7f800000)) !=
-                UINT32_C(0x7f800000);
-            if (!finite || vol <= 0.0f)
+            if (!detail::finite(vol) || vol <= 0.0f)
                 throw std::invalid_argument(
                     "bridge barrier: vol must be finite and positive "
                     "(set .vol to the model volatility)");
