@@ -38,9 +38,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
+#include "../core/openmp.hpp"
 
 namespace simd_mc::structured::simd {
 
@@ -128,13 +126,7 @@ inline std::size_t group_count(std::size_t paths) {
 }
 
 inline int worker_count(int workers) {
-#ifdef _OPENMP
-    if (workers > 0) return workers;
-    return omp_get_max_threads();
-#else
-    (void)workers;
-    return 1;
-#endif
+    return workers > 0 ? workers : omp_get_max_threads();
 }
 
 inline int thread_count(int workers, std::size_t groups) {
@@ -546,9 +538,7 @@ inline std::vector<QuoteResult> price_phoenix_impl(const Market& market,
     std::vector<std::exception_ptr> errors(groups);
     std::vector<unsigned char> invalid(groups, 0);
 
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(threads)
-#endif
     for (std::size_t g = 0; g < groups; ++g) {
         try {
         gv[g].assign(Q, {});
@@ -709,9 +699,7 @@ inline std::vector<QuoteResult> price_phoenix_compact_impl(const Market& market,
     const int threads = detail_simd::thread_count(workers, groups);
     std::vector<std::vector<detail_simd::Moments>> gv(groups), gd(groups);
     std::vector<std::exception_ptr> errors(groups);
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(threads)
-#endif
     for (std::size_t g = 0; g < groups; ++g) try {
         gv[g].resize(Q); gd[g].resize(Q);
         const std::size_t first = g * detail_simd::group_paths;
@@ -859,9 +847,7 @@ inline std::vector<QuoteResult> price_rainbow_impl(const Market& market,
     std::vector<std::exception_ptr> errors(groups);
     std::vector<unsigned char> invalid(groups, 0);
 
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(threads)
-#endif
     for (std::size_t g = 0; g < groups; ++g) {
         try {
         gv[g].assign(Q, {});

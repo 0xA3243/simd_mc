@@ -200,7 +200,7 @@ struct SimConfig {
     int   n_steps             = 252;
     float T                   = 1.0f;
     float risk_free_rate      = 0.05f;
-    int   n_threads           = 0;     // 0 = hardware concurrency
+    int   n_threads           = 0;     // 0 = automatic worker selection
     int   compaction_threshold = 0;    // 0 = calibrated default
     std::uint32_t seed         = 42;   // base RNG stream
 };
@@ -210,7 +210,7 @@ struct SimConfig {
 |:--|:--|
 | `n_paths` | exact path count, not a multiple of the SIMD width; lanes are refilled until it is met |
 | `n_steps` | monitoring dates per path; 252 is daily for one year |
-| `n_threads` | `0` auto-detects, `1` forces serial — use it when comparing numbers |
+| `n_threads` | `0` selects one worker below 8,192 paths and the OpenMP maximum otherwise. Positive counts are capped at that maximum and the path count. |
 | `compaction_threshold` | vacant-lane count at which compaction runs; `0` uses the calibrated sweep value, negative throws |
 | `seed` | base RNG stream for `price()` and the batch routes; chunk `c` uses `seed + c * 1000003` |
 

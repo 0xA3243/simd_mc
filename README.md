@@ -11,7 +11,7 @@ The barrier API uses stream-compacting `std::experimental::simd`. Structured
 pricing automatically uses SIMD for eligible two-asset sheets, with a general
 scalar shared-path engine for other supported cases.
 This header-only library uses the [Sobol CMake package](https://github.com/bsandham/sobol#install-and-consume).
-OpenMP is optional.
+OpenMP is required, including for single-worker builds.
 
 A knock-out barrier option dies the moment its path touches the barrier — but in a
 SIMD Monte Carlo that dead path keeps occupying its lane. At a barrier 5% below spot
@@ -92,9 +92,8 @@ target_link_libraries(your_target PRIVATE simd_mc::simd_mc)
 
 Set `CMAKE_PREFIX_PATH` to the install prefix when configuring the consumer.
 Include the Sobol prefix too if installed separately. The exported target finds
-Sobol transitively, requires C++23
-and propagates OpenMP when it was found and
-enabled during installation (`SIMD_MC_ENABLE_OPENMP=OFF` disables it).
+Sobol and OpenMP transitively and requires C++23. Set architecture flags on
+your own target. For direct builds, pass `-fopenmp` when compiling and linking.
 
 A double knock-out uses `barriers::DoubleKnockOut{80.0f, 120.0f}`
 with `price`; touches on the initial spot or any discrete grid date terminate it.

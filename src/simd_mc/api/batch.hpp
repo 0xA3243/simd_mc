@@ -18,9 +18,7 @@
 #include <utility>
 #include <vector>
 
-#ifdef _OPENMP
-#include <omp.h>
-#endif
+#include "../core/openmp.hpp"
 
 namespace simd_mc {
 
@@ -408,21 +406,14 @@ inline BatchResult price_batch_impl(models::GBM model, std::span<const BatchQuot
     const LogBarriers log_barriers(quotes, config.initial_spot);
     model.set_timestep(config.dt());
 
-    int threads = 1;
-#ifdef _OPENMP
-    threads = std::min(config.thread_count(), omp_get_max_threads());
-    if (config.n_threads == 0 && config.n_paths < 8192) threads = 1;
-#endif
-    threads = std::max(1, std::min(threads, config.n_paths));
+    const int threads = config.thread_count();
     const int chunks = std::max(1, std::min(threads * 4,
         1 + (config.n_paths - 1) / 4096));
     const int base = config.n_paths / chunks;
     const int remainder = config.n_paths % chunks;
     std::vector<BatchResult> partial(chunks);
 
-#ifdef _OPENMP
 #pragma omp parallel for num_threads(threads) schedule(dynamic, 1)
-#endif
     for (int chunk = 0; chunk < chunks; ++chunk) {
         partial[chunk] = (compact ? batch_detail::run_compact_chunk : batch_detail::run_chunk<Paired>)(model, quotes, log_barriers, weights, config,
             base + (chunk < remainder),

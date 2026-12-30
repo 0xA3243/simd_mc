@@ -22,7 +22,7 @@ against your checkout, install Google Benchmark (`libbenchmark-dev` on Ubuntu)
 and use the following command on an AVX2/FMA host.
 
 ```bash
-g++ -std=c++23 -O3 -mavx2 -mfma -Isrc -I"$CMAKE_PREFIX_PATH/include" \
+g++ -std=c++23 -O3 -mavx2 -mfma -fopenmp -Isrc -I"$CMAKE_PREFIX_PATH/include" \
     benchmarks/quickbench/barrier.cpp -lbenchmark -pthread -o /tmp/barrier
 /tmp/barrier
 ```

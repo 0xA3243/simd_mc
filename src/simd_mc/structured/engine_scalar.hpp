@@ -11,9 +11,7 @@
 #include <span>
 #include <stdexcept>
 #include <vector>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
+#include "../core/openmp.hpp"
 
 namespace simd_mc::structured {
 
@@ -160,10 +158,8 @@ std::vector<QuoteResult> price(const Market& market, std::vector<Product> produc
     const auto blocks = (paths - 1) / block_size + 1;
     struct Block { std::vector<detail::Moments> values, diffs; bool invalid=false; std::exception_ptr error; };
     std::vector<Block> results(blocks);
-#ifdef _OPENMP
     const int threads = static_cast<int>(std::min<std::size_t>(blocks, static_cast<std::size_t>(workers ? workers : omp_get_max_threads())));
 #pragma omp parallel for schedule(static) num_threads(threads)
-#endif
     for (std::size_t block = 0; block < blocks; ++block) {
         auto& out = results[block];
         try {

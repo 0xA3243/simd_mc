@@ -3,7 +3,8 @@
 
 #include <bit>
 #include <cmath>
-#include <thread>
+#include "openmp.hpp"
+#include <algorithm>
 #include <stdexcept>
 #include <cstdint>
 
@@ -48,9 +49,9 @@ struct SimConfig {
     [[nodiscard]] float dt()              const { return T / static_cast<float>(n_steps); }
     [[nodiscard]] float discount_factor() const { return std::exp(-risk_free_rate * T); }
     [[nodiscard]] int   thread_count()    const {
-        if (n_threads > 0) return n_threads;
-        int hw = static_cast<int>(std::thread::hardware_concurrency());
-        return hw > 0 ? hw : 1;
+        if (n_threads == 0 && n_paths < 8192) return 1;
+        const int limit = omp_get_max_threads();
+        return std::min({n_threads > 0 ? n_threads : limit, limit, n_paths});
     }
 };
 

@@ -16,8 +16,7 @@ Phoenix cases, not every contract or model. See [vectorised structured
 pricing](explanation/vectorised-structured.md) and the [current
 comparison](explanation/current-comparison.md) for scope, measurements and caveats.
 
-The header-only build fetches [bsandham/sobol](https://github.com/bsandham/sobol)
-from GitHub. OpenMP is optional. [Install the CMake package](tutorials/getting-started.md#install) for use
+The header-only build requires [Sobol](https://github.com/bsandham/sobol) and OpenMP. [Install the CMake package](tutorials/getting-started.md#install) for use
 from another project.
 
 ```cpp

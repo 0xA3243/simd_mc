@@ -10,11 +10,10 @@ minutes.
 | Compiler | GCC 11+ | ships `std::experimental::simd` in libstdc++ |
 | Language mode | `-std=c++23` | `std::experimental::simd`, `std::bit_cast`, designated initialisers |
 | CMake | 3.25+ | optional, for the presets and CTest targets |
-| OpenMP | optional | parallel pricing; the build falls back to serial without it |
+| OpenMP | required | CMake links the C++ runtime, including for single-worker runs |
 
-Clang and MSVC do not provide `std::experimental::simd`. This library targets
-GCC on x86-64 — the compaction strategies are written against AVX2/AVX-512
-intrinsics with a portable fallback.
+Use GCC and libstdc++ on x86-64. Compile for SSE2, AVX2 or AVX-512F.
+An eight-lane AVX build requires AVX2 for packed integer operations and compaction.
 
 ## Build
 
@@ -25,8 +24,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-`-DSIMD_MC_ENABLE_OPENMP=OFF` builds the serial fallback, which is how you check
-that a number did not come from a thread-count artefact.
+Set `SimConfig::n_threads = 1` or pass `workers = 1` to a structured pricer
+to measure single-worker performance. Direct builds need `-fopenmp` at compile and link time.
 
 ## Test
 
@@ -114,5 +113,5 @@ find_package(simd_mc CONFIG REQUIRED)
 target_link_libraries(your_target PRIVATE simd_mc::simd_mc)
 ```
 
-The target requires C++23 and propagates OpenMP when enabled and found during
-installation. Set `SIMD_MC_ENABLE_OPENMP=OFF` when configuring to disable it.
+The target requires C++23 and propagates the OpenMP compile and link flags.
+Set the target architecture on the consuming application.

@@ -16,9 +16,7 @@
 #include <vector>
 #include <cmath>
 
-#ifdef _OPENMP
-#include <omp.h>
-#endif
+#include "../core/openmp.hpp"
 
 namespace simd_mc {
 
@@ -42,12 +40,7 @@ SimulationResult price_impl(
     }
     model.set_timestep(config.dt());
 
-    int n_threads = 1;
-#ifdef _OPENMP
-    n_threads = std::min(config.thread_count(), omp_get_max_threads());
-    if (config.n_threads == 0 && config.n_paths < 8192) n_threads = 1;
-#endif
-    n_threads = std::max(1, std::min(n_threads, config.n_paths));
+    const int n_threads = config.thread_count();
     // Chunk IDs also key the RNG, so worker scheduling does not change the
     // result. Several chunks per worker balance asymmetric barrier lifetimes.
     int n_chunks = std::max(1, std::min(n_threads * 4,
@@ -96,9 +89,7 @@ SimulationResult price_impl(
     }
 
     std::vector<SimulationResult> partial(n_chunks);
-#ifdef _OPENMP
 #pragma omp parallel for num_threads(n_threads) schedule(dynamic, 1)
-#endif
     for (int chunk = 0; chunk < n_chunks; ++chunk)
         partial[chunk] = run_chunk(chunk);
 

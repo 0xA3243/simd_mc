@@ -64,7 +64,7 @@ jobs:
       - name: Smoke-test Quick Bench examples
         run: |
           for src in benchmarks/quickbench/*.cpp; do
-            g++ -std=c++23 -O3 -mavx2 -mfma -Isrc -I"$CMAKE_PREFIX_PATH/include" \
+            g++ -std=c++23 -O3 -mavx2 -mfma -fopenmp -Isrc -I"$CMAKE_PREFIX_PATH/include" \
               "$src" -lbenchmark -pthread -o /tmp/quickbench
             /tmp/quickbench --benchmark_min_time=1x
           done
@@ -83,7 +83,7 @@ jobs:
 
       - name: Verify the vectorised structured engine is scalar-libm-free
         run: |
-          g++ -std=c++23 -O3 -march=native -ffast-math -S -Isrc -I"$CMAKE_PREFIX_PATH/include" \
+          g++ -std=c++23 -O3 -march=native -ffast-math -fopenmp -S -Isrc -I"$CMAKE_PREFIX_PATH/include" \
             examples/structured_simd.cpp -o /tmp/structured_simd.s
           for sym in expf logf sinf cosf; do
             n=$(grep -c "call.*$sym" /tmp/structured_simd.s || true)
