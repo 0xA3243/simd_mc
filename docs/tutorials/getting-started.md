@@ -9,11 +9,15 @@ minutes.
 |:--|:--|:--|
 | Compiler | GCC 11+ | ships `std::experimental::simd` in libstdc++ |
 | Language mode | `-std=c++23` | `std::experimental::simd`, `std::bit_cast`, designated initialisers |
-| CMake | 3.25+ | optional, for the presets and CTest targets |
+| CMake | 3.25+ | for CMake builds and CTest |
+| Sobol | 0.5.0 | SIMD random draws and indexed path nets |
 | OpenMP | required | CMake links the C++ runtime, including for single-worker runs |
 
 Use GCC and libstdc++ on x86-64. Compile for SSE2, AVX2 or AVX-512F.
 An eight-lane AVX build requires AVX2 for packed integer operations and compaction.
+Unsupported combinations fail at compile time. If upgrading, remove
+`-DSIMD_MC_ENABLE_OPENMP=OFF` from your configuration and check the
+[API changes](../reference/api.md#upgrading-existing-code).
 
 ## Build
 
@@ -83,13 +87,14 @@ What comes back:
 ## Check that it is actually vectorised
 
 ```bash
-g++ -std=c++23 -O3 -march=native -fopenmp -S -I src -I"$CMAKE_PREFIX_PATH/include" your_file.cpp -o your_file.s
-grep -c "call.*expf" your_file.s    # 0
-grep -c "call.*logf" your_file.s    # 0
+g++ -std=c++23 -O3 -march=native -ffast-math -fopenmp -S -Isrc -I"$CMAKE_PREFIX_PATH/include" examples/structured_simd.cpp -o /tmp/structured_simd.s
+grep -c "call.*expf" /tmp/structured_simd.s    # 0
+grep -c "call.*logf" /tmp/structured_simd.s    # 0
 ```
 
-If those greps return non-zero, the compiler did not inline the kernels — see
-[Assembly verification](../explanation/assembly-verification.md).
+CI runs these checks on the structured demo. Other programs may call scalar
+math functions during setup. See [Assembly verification](../explanation/assembly-verification.md)
+for how to inspect the pricing loop.
 
 ## Next
 
@@ -99,7 +104,8 @@ If those greps return non-zero, the compiler did not inline the kernels — see
 
 ## Install
 
-Install the headers and CMake package to a prefix:
+Use a fresh installation prefix when upgrading. Installing over a previous
+version can leave old headers such as `structured/engine_scalar.hpp` on disk.
 
 ```bash
 cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/path/to/prefix

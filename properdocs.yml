@@ -62,9 +62,10 @@ nav:
       - How to benchmark: explanation/benchmarking.md
       - Vectorised structured pricing: explanation/vectorised-structured.md
       - Structured profiling: explanation/structured-profiling.md
-      - Current structured comparison: explanation/current-comparison.md
+      - Historical structured comparison: explanation/current-comparison.md
       - Structured benchmarks: explanation/structured-benchmarks.md
       - American option benchmarks: explanation/american-benchmarks.md
+      - Independent Phoenix price check: explanation/phoenix-reference.md
       - FinancePy comparison: explanation/financepy-benchmark.md
       - Production roadmap: production-roadmap.md
       - Literature: explanation/literature.md

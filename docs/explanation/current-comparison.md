@@ -1,4 +1,4 @@
-# Current structured pricing comparison
+# Historical structured pricing comparison
 
 > Historical results include the retired scalar implementation. The current C++ harness runs SIMD pricing only.
 

@@ -1,8 +1,7 @@
 # Run the benchmarks
 
-Five benchmark binaries ship with the repository. All of them print a
-human-readable summary and, where relevant, write CSV alongside it. Build them
-with the normal CMake flow:
+Build the benchmark targets with CMake. The structured benchmark compares
+worker counts and checks that both runs return identical statistics.
 
 Install [Sobol](https://github.com/bsandham/sobol#install-and-consume) and set `CMAKE_PREFIX_PATH` to its installation prefix if needed.
 
@@ -41,11 +40,9 @@ trusting any of the other numbers.
 
 ## `benchmark_crossover` and `benchmark_threshold`
 
-`benchmark_crossover` sweeps scalar against SIMD execution to show where
-vectorisation starts to pay. `benchmark_threshold` sweeps the adaptive
-compaction threshold — the lane count at which compaction stops being worth its
-shuffle cost. Both are sweeps of the same pricing core and print a table you can
-diff against the committed one.
+`benchmark_crossover` varies the barrier level and reports price, standard
+error, lane utilisation and elapsed time. `benchmark_threshold` varies the
+number of empty lanes needed to trigger compaction.
 
 ```bash
 ./build/benchmark_crossover
@@ -64,6 +61,18 @@ quotes can share a monitoring grid.
 ./build/benchmark_optimisations
 ```
 
+## `benchmark_structured_simd`
+
+```bash
+./build/benchmark_structured_simd 100000 7 4
+```
+
+This prices eight Rainbow options and eight Phoenix notes with one worker
+and four workers. The arguments set the path count, repetitions and requested
+workers. See [Benchmark structured pricing](../explanation/benchmarking.md)
+for the market, timing method and seeded checks. Historical scalar timing
+rows cannot be reproduced with the current engine.
+
 ## `benchmark_sustained`
 
 Latency under continuous load with a fixed number of worker threads, one worker
@@ -81,11 +90,8 @@ verifies path counts, finite statistics, lane counters and reproducibility after
 every timed request, and it fails loudly rather than reporting a median built on
 bad samples.
 
-**Platform note.** Core selection and thread pinning use Windows APIs
-(`GetLogicalProcessorInformationEx`, `SetThreadAffinityMask`). The file compiles
-on Linux, but the pinning and hybrid-core selection are compiled out there, so
-the core-count argument no longer constrains where the work runs. Use it on
-Windows when the numbers need to be comparable to the committed ones.
+**Windows only.** The fixed-core harness requires Windows topology and
+affinity APIs and OpenMP. On Linux the executable builds but rejects the run.
 
 ```powershell
 cmake --build out/build/GCC-Release --target benchmark_sustained -j 4

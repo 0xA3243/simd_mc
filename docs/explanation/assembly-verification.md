@@ -7,15 +7,13 @@ them yourself; they take seconds.
 ```bash
 g++ -std=c++23 -O3 -march=native -fopenmp -S -I src -I"$CMAKE_PREFIX_PATH/include" src/main.cpp -o main.s
 
-grep -c "call.*expf" main.s    # expect 0
-grep -c "call.*logf" main.s    # expect 0
-grep -c "call.*sinf" main.s    # expect 0
-grep -c "call.*cosf" main.s    # expect 0
+grep -nE 'call.*(expf|logf|sinf|cosf)' main.s
 ```
 
-A non-zero count means the kernel was not inlined — usually because the compiler
-replaced the polynomial with a libm call (`-ffast-math` off, or a different
-`-march`), or because a `simd` operation was written as a scalar loop.
+Inspect each match in context. For example, `SimConfig::discount_factor()`
+can call `expf` once during setup. Look for scalar calls inside a loop over
+paths or lanes. The [structured demo](#structured-engine) is the translation
+unit CI checks for zero calls to these four functions.
 
 ## What is verified
 
@@ -68,7 +66,7 @@ instructions can satisfy them, and scalar lane loops need not call libm. Inspect
 the relevant function bodies when changing validation or accumulation:
 
 ```bash
-g++ -std=c++23 -O3 -march=native -ffast-math -S -Isrc -I"$CMAKE_PREFIX_PATH/include" examples/structured_simd.cpp -o /tmp/structured_simd.s
+g++ -std=c++23 -O3 -march=native -ffast-math -fopenmp -S -Isrc -I"$CMAKE_PREFIX_PATH/include" examples/structured_simd.cpp -o /tmp/structured_simd.s
 grep -c "call.*expf" /tmp/structured_simd.s    # 0
 grep -c "call.*logf" /tmp/structured_simd.s    # 0
 grep -c "call.*sinf" /tmp/structured_simd.s    # 0
@@ -155,15 +153,9 @@ nothing to say about it and `-fopt-info-vec` prints nothing. Worse, a copy of
 floats, so the assembler emits a ~40-line `.LC` constant pool under the kernel — around
 100 lines of listing where the vectorisation is hard to see at a glance.
 
-So the link shows the same work from the compiler's side, where the evidence is a single
-report line, and the explicit-SIMD kernels are covered the other way:
-
-```bash
-g++ -std=c++23 -O3 -march=native -fopenmp -S -I src -I"$CMAKE_PREFIX_PATH/include" src/main.cpp -o main.s
-grep -c "call.*expf" main.s    # 0
-```
-
-plus CI, which builds [`examples/simd_exp.cpp`](https://github.com/bsandham/simd_mc/blob/main/examples/simd_exp.cpp)
+The compiler report covers the small example. The
+[structured engine checks](#structured-engine) cover generated SIMD instructions.
+The polynomial has a separate numerical test in CI, which builds [`examples/simd_exp.cpp`](https://github.com/bsandham/simd_mc/blob/main/examples/simd_exp.cpp)
 with `-DSIMD_MC_VERIFY` and fails if the worst relative error against `std::exp` exceeds
 `1e-6` (it measures 8.48e-08):
 

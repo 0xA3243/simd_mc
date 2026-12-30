@@ -116,7 +116,7 @@ every push to `main`, so a broken link fails the site build rather than shipping
 
 `docs/mrdocs-stubs/omp.h` exists because MrDocs parses with clang, which does not
 find GCC's `omp.h` through the compilation database. It only declares what the
-`#ifdef _OPENMP` blocks use; do not turn it into a real OpenMP header.
+pricing headers use. Actual builds require the OpenMP runtime.
 
 Prefer the four-page shapes the site already uses: a tutorial that gets someone to a
 result, a how-to for a specific task, a reference that is exhaustive, an explanation

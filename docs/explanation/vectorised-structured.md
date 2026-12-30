@@ -39,8 +39,7 @@ discount factors are computed once during setup.
 
 ## Scope
 
-This path is deliberately narrow so that every supported case is fully
-vectorised and assembly-verified:
+The stochastic pricing kernels share these constraints and conventions.
 
 - two assets only;
 - all products in one call share one observation/payment schedule (rainbow
@@ -124,14 +123,14 @@ measurement and instruction attribution.
 
 ## Threading and determinism
 
-The group loop is OpenMP-parallel (`workers` argument, `0` = all cores). A group
+The fixed-path pricers use the OpenMP maximum when `workers = 0` and cap
+the worker count at the number of path groups. A group
 of 256 paths accumulates its blocks sequentially, and groups are merged in index
 order, so the reduction tree depends only on the path index — never on the
-worker count. Each block also draws from its own Sobol stream keyed on
-`(seed, block)`. `test_structured_simd` checks bit-identical results at 1, 2 and 4 workers.
+worker count. The default sampler keys its Sobol draws on `(seed, block)`.
+Indexed net pricing uses the global path index. `test_structured_simd` checks bit-identical results at 1, 2 and 4 workers.
 
-## Not yet vectorised
-
-- Asset counts other than two and heterogeneous schedules are unsupported.
-- The cross-group merge uses scalar long-double Chan accumulation; SIMD lane
-  moments are reduced within each group first.
+The cross-group merge uses scalar long-double Chan accumulation after the
+SIMD lane reduction. Compiler settings such as `-ffast-math` can change
+rounding across builds. See [structured pricing limits](../reference/products.md#structured-pricing-limits)
+for unsupported requests.

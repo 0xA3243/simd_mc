@@ -6,7 +6,46 @@ signature — is at [Generated C++ reference](../api/index.html) (built with
 [MrDocs](https://github.com/cppalliance/mrdocs) from these headers on every docs
 build).
 
+## Upgrading existing code
+
+Structured Monte Carlo no longer has a scalar engine. Pricing, spot delta and
+lifecycle valuation propagate failures to the caller. See the
+[structured pricing limits](products.md#structured-pricing-limits) before migrating.
+
+| Earlier code or setting | Change |
+|---|---|
+| Include `structured/engine_scalar.hpp` | Include `<simd_mc/simd_mc.hpp>`. For the data types alone use `<simd_mc/structured/market.hpp>`. |
+| `structured::scalar::price` | Use `structured::price` with a vector of two-asset `Phoenix` or `Rainbow` products of the same type. |
+| `structured::scalar::spot_delta` | Use `structured::spot_delta` with a built-in product and a bump distinguishable in float precision. |
+| `structured::scalar::price_phoenix_lifecycle` | Use `structured::price_phoenix_lifecycle` with two-asset fixings and market data. |
+| `EngineUsed::Scalar` | Check for `EngineUsed::Simd` or `EngineUsed::Deterministic`. The latter identifies known Phoenix cashflows when both volatilities are zero. |
+| `SIMD_MC_ENABLE_OPENMP=OFF` | Remove the option and link OpenMP. Set `n_threads = 1` or pass `workers = 1` for single-worker execution. |
+
+The former scalar stream has no equivalent. Recheck estimates against an
+independent reference when migrating. A fixed seed reproduces structured
+statistics across worker counts on the same build. Different compiler flags,
+SIMD widths or sampling methods can change the results.
+
+The single-asset builder still accepts custom policies. Barriers must define
+`static constexpr bool uses_uniforms`, `validate()` and `initially_alive(spot)`.
+Payoffs need `validate()`. Compaction strategies must accept
+`maybe_compact(lanes, clear_tail)` and return `bool`. See
+[the policy guide](../how-to/add-a-model-or-payoff.md).
+
 ## Entry points
+
+### Structured pricing
+
+Use `structured::price` for product objects or `structured::simd::price_phoenix`
+and `structured::simd::price_rainbow` for terms. Each `QuoteResult` reports
+`mean`, `std_error`, `difference`, `difference_std_error` and `engine`.
+Differences are paired against the first quote in that call.
+[Structured product pricing](../structured_products.md) includes worked examples.
+
+Incompatible dimensions, mismatched schedules and unrepresentable setup inputs
+throw `std::invalid_argument`. A simulated spot or payoff outside the supported
+range throws `std::overflow_error`. Custom structured products fail the
+`SimdProduct` constraint at compile time.
 
 ### `price`
 
@@ -268,11 +307,11 @@ provides parity pricing for the corresponding knock-in.
 
 | Name | Type | Register |
 |:--|:--|:--|
-| `FloatV` | `stdx::native_simd<float>` | ZMM/YMM |
-| `IntV` | `stdx::rebind_simd_t<int32_t, FloatV>` | ZMM/YMM |
+| `FloatV` | `stdx::native_simd<float>` | XMM/YMM/ZMM |
+| `IntV` | `stdx::rebind_simd_t<int32_t, FloatV>` | XMM/YMM/ZMM |
 | `MaskV` | `stdx::native_simd_mask<float>` | k-register on AVX-512 |
 
-`simd_mc::simd_width` is `FloatV::size()` — 8 on AVX2, 16 on AVX-512. Report it
+`simd_mc::simd_width` is `FloatV::size()` — 4 on SSE2, 8 on AVX2, 16 on AVX-512F. Report it
 when you report a timing; it is the single biggest confounder.
 
 ## Constraints worth knowing

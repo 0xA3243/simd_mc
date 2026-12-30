@@ -6,7 +6,10 @@ its corresponding positive reference spot. Times are year fractions from time
 zero. Payment dates may follow observation dates, so discount each returned
 cashflow to its own payment time.
 
-The default pricing and risk APIs use SIMD for two-asset products sharing a schedule.
+The pricing and risk APIs accept two-asset Phoenix or Rainbow sheets with a
+shared schedule. Check the [support table](reference/products.md#structured-pricing-limits)
+for restrictions by entry point. If you used the former scalar API, see
+[upgrading existing code](reference/api.md#upgrading-existing-code).
 
 ```cpp
 #include <simd_mc/simd_mc.hpp>
@@ -26,8 +29,7 @@ int main() {
 }
 ```
 
-The defaults accept Phoenix and Rainbow products only. Incompatible dimensions,
-mismatched schedules and bumps that collapse in float precision throw
+Incompatible dimensions, mismatched schedules and bumps that collapse in float precision throw
 `std::invalid_argument`. A range failure during simulation throws
 `std::overflow_error`. Neither exception triggers a second simulation.
 Custom product types fail the pricing constraints at compile time.
@@ -50,7 +52,7 @@ arguments and paired quote statistics as `simd::price_phoenix`. It densely packs
 surviving paths between observations, removing each path once all quotes on
 that path have terminated. It is
 opt-in and uses a different random stream, so the same seed does not give the
-same paths as the standard route. Performance depends on termination rates and
+same paths as the fixed route. Performance depends on termination rates and
 sheet composition; see [the benchmark](explanation/structured-benchmarks.md).
 
 A Phoenix has one coupon barrier, coupon rate, autocall barrier and payment

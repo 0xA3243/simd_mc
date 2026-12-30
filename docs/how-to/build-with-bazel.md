@@ -35,7 +35,10 @@ in `.bazelrc` keeps one list, and it stays next to the CMake list it has to matc
 
 ```
 build --cxxopt=-std=c++23
-build --copt=-O3 -march=native -ffast-math -fopenmp
+build --copt=-O3
+build --copt=-march=native
+build --copt=-ffast-math
+build --copt=-fopenmp
 build --linkopt=-fopenmp
 ```
 
@@ -66,17 +69,16 @@ local_path_override(
 )
 ```
 
-The override can point to a checkout or an extracted release source archive.
+Use a Sobol v0.5.0 checkout or its extracted source archive. Bazel reads
+your root project's `.bazelrc`. Set `--cxxopt=-std=c++23` and `--copt=-fopenmp`
+there. The library target supplies `-fopenmp` when linking.
 
 `-march=native` is part of the flag set. If you ship binaries built with this
 module to other machines, select a supported baseline in your own `.bazelrc`.
 Compaction requires SSE2 for four lanes, AVX2 for eight or AVX-512F for sixteen.
 Unsupported width and instruction set combinations fail to compile.
 
-## What is not wired up
+## Structured benchmark
 
-The benchmark binaries and `benchmark_sustained` exist only in the CMake build.
-They are developer tools, not part of the library contract, and adding them to
-`BUILD.bazel` would mean duplicating CMake-only behaviour (Windows affinity
-probing) for no user benefit. `bazel build //:main` plus `bazel test //...` is the
-supported Bazel surface.
+Run `bazel run //:benchmark_structured_simd --override_module=simd_mc_sobol=/path/to/sobol -- 100000 7 4`
+to compare one and four workers. Use CMake for the barrier benchmark targets.

@@ -18,6 +18,26 @@ For knock-in parity, an analytical vanilla value minus a simulated knock-out ret
 
 `price_conditional_last_step` integrates the final GBM transition for discrete single-barrier European calls and puts. `price_batch` shares GBM paths across discrete up/down knock-out call/put quotes with the same initial spot, maturity and grid. `price_batch_compact` offers the same contracts with lane reuse after all quotes on a path have knocked out. Optional weights produce a portfolio estimate that accounts for covariance between quotes.
 
+## Structured pricing limits
+
+Each call takes one built-in product type and exactly two GBM assets with
+two positive reference spots. Single-asset structured pricing, wider baskets
+and custom structured payoffs are unsupported. Single-asset barrier policies
+have a separate [extension interface](../how-to/add-a-model-or-payoff.md).
+
+| Request | Current behaviour |
+|---|---|
+| Phoenix notes with identical observations but different payment dates | Rejected. Both time vectors must match across quotes. [Issue #9](https://github.com/bsandham/simd_mc/issues/9) tracks per-quote payment dates. |
+| Rainbow options with different maturity or payment times | Rejected. Both times must match across quotes. |
+| Three-asset best-of or worst-of Rainbow | Rejected. [Issue #10](https://github.com/bsandham/simd_mc/issues/10) tracks three-asset SIMD pricing. |
+| Phoenix with one zero-volatility leg | Fixed and net pricing compute the known leg at setup and simulate the other leg. Compact pricing rejects the sheet. |
+| Phoenix with two zero-volatility legs | Fixed and net pricing evaluate known cashflows once in double precision. Compact pricing rejects the sheet. |
+| Phoenix spot delta or seasoned valuation | Both use fixed paths. Compact [spot delta](https://github.com/bsandham/simd_mc/issues/4) and [lifecycle pricing](https://github.com/bsandham/simd_mc/issues/3) are open requests. |
+
+You can submit separate sheets grouped by schedule. Each sheet has its own
+reference quote, so the API gives no paired standard error across sheets.
+Never change contractual dates to make two quotes fit a shared grid.
+
 ## Phoenix and rainbow details
 
 Phoenix compares the worst spot/reference-spot ratio with each scheduled
@@ -48,6 +68,12 @@ For seasoned Phoenix notes, `structured::price_phoenix_lifecycle` and its `struc
 
 ## Model and extension boundaries
 
-The supplied single-asset model is GBM. The structured engine uses correlated risk-neutral GBM with constant rates, dividends, volatilities and correlation. It discounts cashflows at the constant rate. `structured::price` requires two-asset Phoenix or Rainbow sheets with shared observation and payment schedules. The explicit SIMD APIs use single-precision paths and enforce float-range restrictions.
+GBM uses constant rates, dividend yields and volatilities. Structured
+pricing also assumes constant correlation. Stochastic volatility requires
+a different model. Asian and lookback contracts require additional path state.
 
-The general single-asset engine accepts custom model, barrier and terminal-payoff policies, subject to its concepts and path-state interface. See [Add a model, barrier or payoff](../how-to/add-a-model-or-payoff.md). Weighted baskets, Asian options, lookbacks and discretionary exercise beyond the American vanilla lattice require custom payoff state or additional engine work. Stochastic volatility requires model work. Compact Phoenix pricing requires two positive-volatility assets and shared observation and payment grids. Single-asset, wider, weighted and best-of compact baskets, daily or continuous protection monitoring, distinct coupon and call fixings or settlement dates, terminal averaging or upside participation, and credit or discretionary issuer features require additional work. Paired delta and lifecycle valuation use fixed paths. Calendar generation, holiday adjustment, credit and funding remain integration work.
+Phoenix uses worst-of performance. Weighted or best-of Phoenix baskets,
+continuous protection monitoring, separate coupon and call fixings, terminal
+averaging and upside participation are outside the implemented payoff.
+Calendar generation, holiday adjustment, issuer credit and funding remain
+[production gaps](../production-roadmap.md).

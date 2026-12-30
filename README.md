@@ -7,11 +7,10 @@
 [![GCC 11+](https://img.shields.io/badge/GCC-11%2B-blue.svg)](https://gcc.gnu.org/projects/cxx-status.html)
 
 **Monte Carlo pricing for barrier options and structured products in C++23.**
-The barrier API uses stream-compacting `std::experimental::simd`. Structured
-pricing requires two assets and a shared schedule. Unsupported requests fail
-without switching engines.
-This header-only library uses the [Sobol CMake package](https://github.com/bsandham/sobol#install-and-consume).
-OpenMP is required, including for single-worker builds.
+The barrier engine compacts live paths using `std::experimental::simd`.
+Structured Monte Carlo runs on SIMD only. **The scalar engine and automatic
+retries have been removed.** See [upgrading existing code](docs/reference/api.md#upgrading-existing-code)
+for the API and build changes.
 
 A knock-out barrier option dies the moment its path touches the barrier — but in a
 SIMD Monte Carlo that dead path keeps occupying its lane. At a barrier 5% below spot
@@ -23,6 +22,20 @@ lanes with fresh paths, holding utilisation above 90%.
 before:  [LIVE] [DEAD] [LIVE] [DEAD] [LIVE] [DEAD] [DEAD] [LIVE]
 after:   [LIVE] [LIVE] [LIVE] [LIVE] [NEW]  [NEW]  [NEW]  [NEW]
 ```
+
+## What can I price?
+
+| API | Supported | Unsupported |
+|---|---|---|
+| Single-asset `price` | Vanilla and barrier contracts, including custom policies | Policies missing the [required methods](docs/reference/api.md#upgrading-existing-code) |
+| Barrier batches | Discrete up/down knock-outs sharing a spot, maturity and grid | Bridge monitoring or mixed grids in one batch |
+| Phoenix | Two assets, matching observation and payment schedules | [Different payment dates across quotes](https://github.com/bsandham/simd_mc/issues/9), even with identical observations |
+| Rainbow | Two assets, shared maturity and payment time | [Three-asset baskets](https://github.com/bsandham/simd_mc/issues/10) and other asset counts |
+| Compact Phoenix | Both volatilities positive | Zero-volatility legs, [compact delta](https://github.com/bsandham/simd_mc/issues/4) and [compact lifecycle pricing](https://github.com/bsandham/simd_mc/issues/3) |
+
+The [product catalogue](docs/reference/products.md) lists the supported contracts.
+Structured pricing rejects incompatible sheets before simulation. If a simulated
+value exceeds the supported range, the call reports an error without repricing.
 
 ## Interactive benchmarks
 
@@ -41,6 +54,10 @@ workload. The links pin the headers. CI runs the [examples](benchmarks/quickbenc
 against the current checkout.
 
 ## Quick start
+
+Use GCC with libstdc++ on x86-64, C++23 and **OpenMP**, even for one worker.
+Supported native SIMD targets are SSE2, AVX2 and AVX-512F. An AVX1-only
+eight-lane build fails at compile time.
 
 Install [Sobol v0.5.0 or later](https://github.com/bsandham/sobol/releases/tag/v0.5.0).
 If you use a custom installation prefix, point CMake
@@ -69,8 +86,7 @@ auto result = simd_mc::price(
 // result.price, .std_error, .paths_simulated, .lane_utilisation, .truncated
 ```
 
-Requirements: GCC 11+ (libstdc++ is the only implementation of
-`std::experimental::simd`), `-std=c++23`, x86-64. Bazel users, see [build without CMake](https://bsandham.github.io/simd_mc/how-to/build-with-bazel/).
+For Bazel, see [build without CMake](docs/how-to/build-with-bazel.md).
 
 The default SIMD sampler stratifies paths within each issued vector and reports
 pathwise standard errors. Use `price_batch_paired` for fixed barriers or
@@ -108,23 +124,16 @@ Phoenix notes and best/worst rainbow options on shared paths. It reports quote
 standard errors and paired differences to the first quote; observation and
 payment times are distinct. See the [contract details and usage example](docs/structured_products.md).
 
-In a historical scalar benchmark of eight compatible sheets, shared paths reduced median single-worker CPU latency
-from 86.48 to 31.28 ms for rainbow options and from 229.82 to 78.30 ms for
-Phoenix notes in one local measurement. Paired standard errors quantify sampling
-uncertainty in quote differences. See [structured benchmarks](docs/explanation/structured-benchmarks.md)
-for the workload and caveats.
+For a fixed seed and build, changing the worker count preserves all four
+structured quote statistics. Run `./build/benchmark_structured_simd 100000 7 4`
+to [compare one and four workers](docs/explanation/benchmarking.md) and check their results.
 
-`structured::price` uses SIMD for two-asset Phoenix and rainbow sheets with a
-shared schedule. A Phoenix with two zero volatilities has one known path and
-reports `EngineUsed::Deterministic` with zero sampling error. `structured::simd` provides the explicit SIMD entry
-points. The opt-in `structured::simd::price_phoenix_compact` packs surviving
-paths between observations, removing a path once all its quotes have terminated;
-it uses a different random stream. Numerical checks
-include a two-asset best-of call against the Stulz formula and Phoenix cases
-against known cashflows and saved double-precision estimates; they do not validate every contract
-or model. See [vectorised structured pricing](docs/explanation/vectorised-structured.md)
-and the [current comparison](docs/explanation/current-comparison.md) for scope,
-measurements and caveats.
+Fixed and net Phoenix pricing evaluate a known trajectory once when both
+volatilities are zero. Those quotes report `EngineUsed::Deterministic` and
+zero sampling error. The opt-in `structured::simd::price_phoenix_compact` uses
+a different random stream and packs surviving paths between observations.
+See [vectorised structured pricing](docs/explanation/vectorised-structured.md)
+for numerical checks and precision limits.
 
 The engine also supports [dated Phoenix lifecycle valuation](docs/phoenix-lifecycle.md)
 and [paired finite-bump spot delta](docs/structured_products.md). It is a
@@ -142,15 +151,15 @@ random-stream details.
 
 - **[Assembly-verified kernels.](https://bsandham.github.io/simd_mc/explanation/assembly-verification/)**
   Vectorised `exp`, `log`, `sincos`, Sobol draws, the SIMD step counter and the compaction
-  paths are checked against generated assembly — no `call expf` survives. Every claim
-  comes with the `grep` that checks it.
+  paths are checked against generated assembly. CI checks the structured demo
+  for packed instructions and calls to scalar float math functions.
 - **Validated against closed form.** Vanilla against Black-Scholes, barriers against the
   continuous-monitoring analytical price, knock-in via knock-in/knock-out parity, and the
   Brownian-bridge correction cutting discrete-monitoring error 9.1x.
 - **Barrier batch measurement.** Eight compatible barrier quotes in one shared-path batch: 76.4 ms
   versus 694.5 ms as eight separate prices (9.1x). Details and caveats in
   [benchmark results](https://bsandham.github.io/simd_mc/explanation/benchmarks/).
-- **Tests gate it.** CTest targets on GCC 14 in CI, including a compile-only check
+- **Tests gate it.** CTest targets on GCC in CI, including a compile-only check
   of the AVX-512 path on hosts that cannot run it.
 
 | Feature | Verified in assembly |
@@ -192,7 +201,7 @@ kernels are explicit SIMD and too long to read as a listing — they are checked
 | [Generated C++ reference](https://bsandham.github.io/simd_mc/api/) | every symbol, from clang (MrDocs) |
 | [Run the benchmarks](https://bsandham.github.io/simd_mc/how-to/run-the-benchmarks/) | reproduce every table |
 | [Benchmark results](docs/explanation/benchmarks.md) | barrier and batch measurements |
-| [Current structured comparison](docs/explanation/current-comparison.md) | current CPU pricing comparisons and caveats |
+| [Historical structured comparison](docs/explanation/current-comparison.md) | pre-removal scalar and SIMD timings |
 | [Vectorised structured pricing](docs/explanation/vectorised-structured.md) | SIMD scope, validation and implementation |
 | [Structured benchmarks](docs/explanation/structured-benchmarks.md) | structured-product measurements and caveats |
 | [FinancePy comparison](docs/explanation/financepy-benchmark.md) | independent rainbow comparison and timing |
@@ -204,8 +213,10 @@ kernels are explicit SIMD and too long to read as a listing — they are checked
 
 ## Contributing
 
-Bug reports, new policies and benchmark results on other hardware are all welcome —
-see [CONTRIBUTING.md](CONTRIBUTING.md). Release history: [CHANGELOG.md](CHANGELOG.md).
+Contributions are welcome on [Phoenix payment dates](https://github.com/bsandham/simd_mc/issues/9)
+and [three-asset Rainbow pricing](https://github.com/bsandham/simd_mc/issues/10).
+Each issue lists numerical checks and a benchmark to run. See the
+[contribution guide](CONTRIBUTING.md) and [changelog](CHANGELOG.md).
 
 ## License
 
