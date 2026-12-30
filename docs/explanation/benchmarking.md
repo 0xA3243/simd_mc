@@ -1,23 +1,9 @@
-# How to benchmark without lying to yourself
+# Benchmark structured pricing
 
-Wall-clock milliseconds are the worst thing to publish: they depend on the CPU,
-its turbo behaviour, the cache, the background load, and the temperature. A
-number measured on one laptop tells a reader on another machine nothing.
-
-`simd_mc` reports numbers that survive that. Two of them are the headline:
-
-1. **The ratio.** Scalar and vectorised engines run in the same process, back to
-   back, on the same inputs. Dividing one by the other cancels CPU speed, cache
-   size and clock behaviour. "The vectorised engine is 3.8x the scalar one" is a
-   claim that plausibly transfers to your machine; "18.5 ms" is not.
-2. **Normalised cost.** Nanoseconds per path, and reference cycles (`RDTSC`) per
-   path. Cycles per path is frequency-invariant, so it does not move when the
-   governor changes its mind.
-
-Every run also prints a **provenance header** — CPU model, ISA, SIMD width,
-compiler, flags — so a number is never quoted without the machine that produced
-it. And the harness **fails** (exit code 2) if the two engines disagree beyond
-five combined standard errors, so a timing run cannot hide a broken kernel.
+`benchmark_structured_simd` measures the same eight rainbow options and eight
+Phoenix notes with one worker and with the requested worker count. The market
+has two assets with spot and reference 100, 20% volatility, 0.5 correlation
+and a 5% rate. Both sheets use seed 42.
 
 ```
 g++ -std=c++23 -O3 -march=native -ffast-math -fopenmp -Isrc -I"$CMAKE_PREFIX_PATH/include" \
@@ -26,36 +12,18 @@ g++ -std=c++23 -O3 -march=native -ffast-math -fopenmp -Isrc -I"$CMAKE_PREFIX_PAT
 /tmp/bsimd 400000 30 4    # 400k paths, 30 repeats, 4 workers
 ```
 
-Output is CSV with `#` comments, so it pipes into anything:
+Each row reports median and minimum elapsed time, nanoseconds per path and
+reference cycles per path. The worker column is the requested count, where
+zero uses the OpenMP default. The harness discards one warm-up call.
+Divide the one-worker median by the multi-worker median to measure scaling
+on this machine. Record the exact compile flags with the output.
 
-```
-# cpu: 13th Gen Intel(R) Core(TM) i5-13420H
-# isa: avx2  simd_width: 8 floats
-# compiler: gcc 13.3.0
-case,engine,workers,median_ms,min_ms,ns_per_path,cycles_per_path
-rainbow8,scalar,1,26.794,22.550,267.941,699.6
-rainbow8,simd,1,10.973,7.928,109.733,286.5
-...
-# machine-independent comparison (same process, same inputs)
-case,scalar_ns_per_path,simd_ns_per_path,speedup_scalar_over_simd
-# pure vectorisation gain (both single-worker, 1 to 1)
-phoenix8,699.662,184.798,3.79x
-# total (scalar single-worker baseline vs vectorised at requested workers)
-phoenix8,699.662,74.299,9.42x
-# agreement: within 5 combined standard errors
-```
+After timing, the benchmark compares all four quote statistics across worker
+counts and exits with code 2 on disagreement. With a single worker it checks
+repeatability. The numerical tests compare against analytical prices and
+saved double-precision estimates.
 
-## Reading the two ratios
-
-- **Pure vectorisation gain** (scalar 1 worker vs SIMD 1 worker) isolates the
-  SIMD work. This is the number that should be stable across machines, because
-  it is bounded by `simd_width` and the arithmetic intensity of the loop.
-- **Total gain** (scalar 1 worker vs SIMD at N workers) is what a user actually
-  gets, but it mixes in core count, so it is only comparable at equal N.
-
-## Why not just use `perf`?
-
-Hardware counters are better evidence still, and complementary:
+## Hardware counters
 
 ```sh
 perf stat -e cycles,instructions,branches,branch-misses, \
@@ -67,16 +35,3 @@ perf stat -e cycles,instructions,branches,branch-misses, \
 operations — it proves the vectorisation is real, independently of any timing.
 It is not wired into CI because it needs privileged access on most runners;
 run it locally when you want the strongest possible statement.
-
-## What the harness measures
-
-Eight Phoenix sheets and eight rainbow sheets, two correlated GBM assets,
-spots and references 100, 20% volatility, 0.5 correlation, 5% rate, 100,000
-paths, seed 42. Both engines price all eight on shared paths. The scalar engine
-is `structured::scalar::price`, the vectorised engine is `simd::price_phoenix` /
-`simd::price_rainbow`.
-
-The engines use different RNG streams (SplitMix64 and digitally shifted Sobol), so equal seeds
-do not imply equal paths; the agreement check is statistical, not bitwise.
-Repeated identical results within one engine are bitwise reproducible for any
-worker count — that is asserted by `test_structured_simd`, not by the benchmark.

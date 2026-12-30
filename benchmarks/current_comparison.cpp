@@ -28,12 +28,9 @@ int main(int argc, char** argv) {
     Market m{{100,100},{0.2,0.2},{0,0},{{1,0.5},{0.5,1}},0.05};
     std::vector<RainbowTerms> rt;
     std::vector<PhoenixTerms> pt;
-    std::vector<Rainbow> r;
-    std::vector<Phoenix> p;
     for (int i=0;i<8;++i) {
         rt.push_back({{100,100},1,1,1.0+0.01*i,100,true,true});
         pt.push_back({{100,100},{0.25,0.5,0.75,1},{0.25,0.5,0.75,1},{0.7,0.7,0.7,0.7},{0.02,0.02,0.02,0.02},{1.0+0.01*i,1.0+0.01*i,1.0+0.01*i,1.0+0.01*i},100,0.6,true});
-        r.emplace_back(rt.back()); p.emplace_back(pt.back());
     }
     auto measure = [&](const char* product, const char* engine, size_t n, auto fn) {
         std::vector<double> times; std::vector<QuoteResult> result;
@@ -48,13 +45,9 @@ int main(int argc, char** argv) {
     };
     std::puts("product,engine,count,paths,repeats,p50_ms,p95_ms,then_per_quote_mean_se_difference_paired_se");
     for(size_t n:{size_t(1),size_t(8)}) {
-        const std::vector<Rainbow> rr(r.begin(),r.begin()+n);
-        const std::vector<Phoenix> pp(p.begin(),p.begin()+n);
         const std::vector<RainbowTerms> rrt(rt.begin(),rt.begin()+n);
         const std::vector<PhoenixTerms> ppt(pt.begin(),pt.begin()+n);
-        measure("rainbow","scalar",n,[&]{return scalar::price(m,rr,paths,42,1);});
         measure("rainbow","simd",n,[&]{return simd::price_rainbow(m,rrt,paths,42,1);});
-        measure("phoenix","scalar",n,[&]{return scalar::price(m,pp,paths,42,1);});
         measure("phoenix","simd",n,[&]{return simd::price_phoenix(m,ppt,paths,42,1);});
     }
 }
