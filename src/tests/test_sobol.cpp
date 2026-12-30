@@ -3,12 +3,32 @@
 #undef NDEBUG
 #endif
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cmath>
 
 int main() {
     using simd_mc::FloatV;
     using simd_mc::rng::Sobol;
+
+    // Pin the lane transpose itself: lane i of dimension d must hold point i
+    // of dimension d from the upstream generator, lane-by-lane. The moment
+    // and strata checks below cannot see a lane/point or dim/row mix-up.
+    {
+        ::sobol::Generator<::sobol::Scramble::None> gen(2);
+        std::array<float, 2 * ::sobol::W> rows{};
+        gen.generate_packed(::sobol::W, rows.data());
+        for (unsigned d = 0; d < 2; ++d) {
+            const auto pts = simd_mc::rng::detail::points(d);
+            for (unsigned i = 0; i < ::sobol::W; ++i) {
+                const std::uint32_t word = simd_mc::rng::detail::lane_words[d][i];
+                const float expected =
+                    std::bit_cast<float>((word >> 9) | 0x3F800000u) - 1.0f;
+                assert(rows[2 * i + d] == expected);
+                assert(pts[i] == word);
+            }
+        }
+    }
 
     // Uniforms stay strictly inside (0, 1) and have the right moments. The
     // mantissa conversion keeps 23 bits, so the bounds are tightened to what a
