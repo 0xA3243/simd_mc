@@ -36,6 +36,22 @@ jobs:
       - name: Test
         run: ctest --test-dir build --output-on-failure
 
+      - name: Check unsupported pricing builds fail for the expected reason
+        run: |
+          echo '#include <simd_mc/simd_mc.hpp>' > /tmp/pricing.cpp
+          expect_compile_error() {
+            local diagnostic="$1"
+            shift
+            if g++ -std=c++23 -Isrc -I"$CMAKE_PREFIX_PATH/include" "$@" \
+                -c /tmp/pricing.cpp -o /tmp/pricing.o 2>/tmp/pricing.log; then
+              echo "Unexpected success with $*"
+              exit 1
+            fi
+            grep -F "$diagnostic" /tmp/pricing.log
+          }
+          expect_compile_error "simd_mc pricing requires OpenMP" -march=native
+          expect_compile_error "Eight-lane simd_mc builds require AVX2" -fopenmp -mavx -mno-avx2
+
       - name: Consume installed package
         run: |
           cmake --install build --prefix "$RUNNER_TEMP/simd_mc"
