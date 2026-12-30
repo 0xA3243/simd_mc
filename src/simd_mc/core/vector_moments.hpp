@@ -5,7 +5,9 @@
 namespace simd_mc::detail {
 
 // Stable independent Welford updates across a vector of paths.
+// Keep the count reciprocal outside the per-quote loop under fast-math.
 template<class V>
+[[gnu::always_inline]]
 inline void update_vector_moments(V value, double count,
                                   typename V::mask_type valid,
                                   V& mean, V& m2) {

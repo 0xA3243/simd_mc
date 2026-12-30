@@ -284,7 +284,7 @@ inline std::vector<QuoteResult> reduce_groups(
 // one centered group moment before the long-double cross-group merge.
 struct VectorMoments {
     DoubleV mean{0.0}, m2{0.0};
-    void add(DoubleV x, double count, typename DoubleV::mask_type valid) {
+    [[gnu::always_inline]] void add(DoubleV x, double count, typename DoubleV::mask_type valid) {
         simd_mc::detail::update_vector_moments(x, count, valid, mean, m2);
     }
     void merge_into(Moments& result, std::size_t blocks, std::size_t tail) const {
@@ -909,18 +909,25 @@ inline std::vector<QuoteResult> price_rainbow_impl(const Market& market,
             for (std::size_t q = 0; q < Q; ++q) {
                 FloatV ratio0 = s0 * FloatV(inv_ref0[q]);
                 FloatV ratio1 = s1 * FloatV(inv_ref1[q]);
-                if (detail_simd::invalid_positive(ratio0, valid) || detail_simd::invalid_positive(ratio1, valid)) invalid[g] = 1;
+                if (detail_simd::invalid_positive(ratio0, valid) || detail_simd::invalid_positive(ratio1, valid)) {
+                    invalid[g] = 1;
+                    break;
+                }
                 FloatV perf = best_of[q] ? stdx::max(ratio0, ratio1) : stdx::min(ratio0, ratio1);
                 FloatV payoff = is_call[q]
                     ? stdx::max(perf - FloatV(strike[q]), FloatV(0.0f))               // vmaxps
                     : stdx::max(FloatV(strike[q]) - perf, FloatV(0.0f));
                 const auto flow = detail_simd::DoubleV(notional[q]) * detail_simd::widen(payoff);
-                if (detail_simd::invalid_flow(flow, df_pay, detail_simd::widen_mask(valid))) invalid[g] = 1;
+                if (detail_simd::invalid_flow(flow, df_pay, detail_simd::widen_mask(valid))) {
+                    invalid[g] = 1;
+                    break;
+                }
                 pv[q] = FloatV(notional[q]) * payoff * FloatV(df_pay);
+                if (detail_simd::invalid_finite(pv[q], valid)) {
+                    invalid[g] = 1;
+                    break;
+                }
             }
-
-            for (const auto& value : pv)
-                if (detail_simd::invalid_finite(value, valid)) invalid[g] = 1;
             if (invalid[g]) break;
             ++blocks;
             tail = lanes == W ? 0 : lanes;
